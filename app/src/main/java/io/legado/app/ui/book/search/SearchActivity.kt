@@ -124,6 +124,7 @@ class SearchActivity : VMBaseActivity<ActivityBookSearchBinding, SearchViewModel
                     onClearHistory = ::alertClearHistory,
                     onTogglePrecisionSearch = ::togglePrecisionSearch,
                     onToggleBlockSourceDialogs = ::toggleBlockSourceDialogs,
+                    onToggleSortByWordCount = viewModel::toggleSortByWordCount,
                     onSourceManage = { startActivity<BookSourceActivity>() },
                     onScopeSourceQueryChange = viewModel::updateScopeSourceQuery,
                     onApplySearchScope = { searchScope ->

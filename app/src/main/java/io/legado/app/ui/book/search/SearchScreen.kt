@@ -110,6 +110,7 @@ internal fun SearchScreen(
     onClearHistory: () -> Unit,
     onTogglePrecisionSearch: () -> Unit,
     onToggleBlockSourceDialogs: () -> Unit,
+    onToggleSortByWordCount: () -> Unit,
     onSourceManage: () -> Unit,
     onScopeSourceQueryChange: (String) -> Unit,
     onApplySearchScope: (SearchScope) -> Unit,
@@ -180,6 +181,7 @@ internal fun SearchScreen(
             isSourceScope = isSourceScope,
             precisionSearch = precisionSearch,
             blockSourceDialogs = blockSourceDialogs,
+            sortByWordCount = state.sortByWordCount,
             onClearHistory = onClearHistory,
             onTogglePrecisionSearch = {
                 showInputHelp = false
@@ -188,6 +190,10 @@ internal fun SearchScreen(
             onToggleBlockSourceDialogs = {
                 showInputHelp = false
                 onToggleBlockSourceDialogs()
+            },
+            onToggleSortByWordCount = {
+                showInputHelp = false
+                onToggleSortByWordCount()
             },
             onSourceManage = onSourceManage,
             onSearchScope = { showScopeDialog = true },
@@ -299,9 +305,11 @@ private fun SearchTopBar(
     isSourceScope: Boolean,
     precisionSearch: Boolean,
     blockSourceDialogs: Boolean,
+    sortByWordCount: Boolean,
     onClearHistory: () -> Unit,
     onTogglePrecisionSearch: () -> Unit,
     onToggleBlockSourceDialogs: () -> Unit,
+    onToggleSortByWordCount: () -> Unit,
     onSourceManage: () -> Unit,
     onSearchScope: () -> Unit,
     onShowLog: () -> Unit,
@@ -339,7 +347,8 @@ private fun SearchTopBar(
                 scopeNames = scopeNames,
                 isSourceScope = isSourceScope,
                 precisionSearch = precisionSearch,
-                blockSourceDialogs = blockSourceDialogs
+                blockSourceDialogs = blockSourceDialogs,
+                sortByWordCount = sortByWordCount
             )
             NgExpandableActionMenu(
                 expanded = menuState.expanded,
@@ -354,6 +363,7 @@ private fun SearchTopBar(
                     menuState.close()
                     when (item.itemId) {
                         R.id.menu_clear_history -> onClearHistory()
+                        R.id.menu_sort_by_word_count -> onToggleSortByWordCount()
                         R.id.menu_precision_search -> onTogglePrecisionSearch()
                         R.id.menu_block_source_dialogs -> onToggleBlockSourceDialogs()
                         R.id.menu_source_manage -> onSourceManage()
@@ -402,7 +412,8 @@ private fun searchMenuItems(
     scopeNames: List<String>,
     isSourceScope: Boolean,
     precisionSearch: Boolean,
-    blockSourceDialogs: Boolean
+    blockSourceDialogs: Boolean,
+    sortByWordCount: Boolean
 ): List<NgExpandableActionMenuItem> = buildList {
     if (historyVisible) {
         add(
@@ -413,6 +424,14 @@ private fun searchMenuItems(
             )
         )
     }
+    add(
+        NgExpandableActionMenuItem(
+            R.id.menu_sort_by_word_count,
+            R.string.sort_by_word_count,
+            R.drawable.ic_sort,
+            checked = sortByWordCount
+        )
+    )
     add(
         NgExpandableActionMenuItem(
             R.id.menu_precision_search,

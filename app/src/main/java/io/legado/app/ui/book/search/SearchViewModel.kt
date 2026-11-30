@@ -302,12 +302,41 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
         lastBooksPublishTime = System.currentTimeMillis()
         _uiState.update { state ->
             state.copy(
-                books = pendingBooks,
+                books = state.currentOrdered(pendingBooks),
                 activeQuery = activeQuery ?: state.activeQuery,
                 resultRevision = state.resultRevision + 1
             )
         }
     }
+
+    /**
+     * 切换「按字数排序」。
+     *
+     * 排序是纯展示层行为：只重排已有的 `books`，不重新发起搜索。
+     * 关闭时立刻恢复默认顺序（来源数量降序，由 SearchModel 决定）。
+     */
+    fun toggleSortByWordCount() {
+        _uiState.update { state ->
+            val next = !state.sortByWordCount
+            state.copy(
+                sortByWordCount = next,
+                books = state.currentOrdered(state.books, next),
+                resultRevision = state.resultRevision + 1
+            )
+        }
+    }
+
+    /**
+     * 按当前排序开关处理一批书。
+     *
+     * `pendingBooks` 始终保存默认顺序的原始结果，排序只作用于对外暴露的 `books`，
+     * 这样关闭开关时能无损还原，不需要再发一次搜索。
+     */
+    private fun SearchUiState.currentOrdered(
+        source: List<SearchBook>,
+        enabled: Boolean = sortByWordCount
+    ): List<SearchBook> =
+        if (enabled) SearchResultOrdering.sortByWordCountDescending(source) else source
 
     private fun getAllSources(name: String, author: String): List<SearchBook> {
         return appDb.searchBookDao.getEnabledByNameAuthor(name, author)
@@ -334,7 +363,8 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
         val activeQuery: String = "",
         val manualStopped: Boolean = false,
         val bookshelfRevision: Long = 0,
-        val resultRevision: Long = 0
+        val resultRevision: Long = 0,
+        val sortByWordCount: Boolean = false
     )
 
     sealed interface SearchEvent {

@@ -1,10 +1,9 @@
 package io.legado.app.ui.config
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -14,6 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.R
+import io.legado.app.help.ai.assistantContextWindowLabel
 import io.legado.app.ui.design.components.compose.NgSearchBar
 import io.legado.app.ui.design.components.compose.NgSearchBarVariant
 import io.legado.app.ui.design.components.compose.ngDrawerContentCardColor
@@ -93,6 +95,10 @@ internal data class AiModelSelectionItemUiModel(
     val searchAliases: List<String> = emptyList(),
     @param:DrawableRes val iconRes: Int,
     val capabilities: List<ModelCapabilityTag>,
+    val textTrial: Boolean = false,
+    @param:StringRes val generationHintRes: Int? = null,
+    val contextWindow: Int? = null,
+    val creditMultiplierLabel: String? = null,
 )
 
 @Immutable
@@ -112,8 +118,6 @@ internal data class AiModelSelectionSheetState(
     val providers: List<AiModelSelectionProviderUiModel>,
     val selectedProviderId: String = "",
     val selectedModelId: String = "",
-    val followAssistantLabel: String? = null,
-    val followAssistantSelected: Boolean = false,
 )
 
 internal fun AiModelSelectionSheetState.withUpdatedProvider(
@@ -126,14 +130,11 @@ internal fun AiModelSelectionSheetState.withUpdatedProvider(
 )
 
 internal data class AiModelSelectionTarget(
-    val providerId: String? = null,
-    val modelId: String? = null,
-    val followAssistant: Boolean = false,
+    val providerId: String,
+    val modelId: String,
 )
 
 internal data class AiModelSelectionPosition(val pageKey: String, val row: Int)
-
-private const val FOLLOW_ASSISTANT_PAGE = "follow-assistant"
 
 private enum class AiModelCatalogFetchStatus { LOADING, FAILED }
 
@@ -153,12 +154,7 @@ internal fun List<AiModelSelectionProviderUiModel>.filterModels(
     }
 }
 
-internal fun AiModelSelectionSheetState.selectedTarget(
-    includeFollowAssistant: Boolean,
-): AiModelSelectionTarget? {
-    if (includeFollowAssistant && followAssistantLabel != null && followAssistantSelected) {
-        return AiModelSelectionTarget(followAssistant = true)
-    }
+internal fun AiModelSelectionSheetState.selectedTarget(): AiModelSelectionTarget? {
     val provider = providers.firstOrNull { it.id == selectedProviderId } ?: return null
     if (provider.models.none { it.id == selectedModelId }) return null
     return AiModelSelectionTarget(providerId = provider.id, modelId = selectedModelId)
@@ -166,11 +162,7 @@ internal fun AiModelSelectionSheetState.selectedTarget(
 
 internal fun AiModelSelectionTarget.position(
     providers: List<AiModelSelectionProviderUiModel>,
-    showFollowAssistant: Boolean,
 ): AiModelSelectionPosition? {
-    if (followAssistant) {
-        return AiModelSelectionPosition(FOLLOW_ASSISTANT_PAGE, 0).takeIf { showFollowAssistant }
-    }
     val provider = providers.firstOrNull { it.id == providerId } ?: return null
     val row = provider.models.indexOfFirst { it.id == modelId }
     return if (row < 0) null else AiModelSelectionPosition(providerPageKey(provider.id), row)
@@ -180,7 +172,7 @@ private data class AiModelSelectionPage(
     val key: String,
     val label: String,
     @param:DrawableRes val iconRes: Int,
-    val providerId: String? = null,
+    val providerId: String,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -191,8 +183,8 @@ internal fun AiModelSelectionSheet(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onFetchProvider: (suspend (String) -> Unit)? = null,
+    onClear: (() -> Unit)? = null,
     onSelect: (providerId: String, modelId: String) -> Unit,
-    onFollowAssistant: (() -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
@@ -232,57 +224,51 @@ internal fun AiModelSelectionSheet(
     }
 
     val normalizedQuery = query.trim()
-    val filteredProviders = remember(state.providers, normalizedQuery) {
-        state.providers.filterModels(normalizedQuery)
+    val selectedTarget = remember(state) { state.selectedTarget() }
+    // Capture the saved selection once the opening catalog is ready.
+    val openingTarget = if (isLoading) null else remember { selectedTarget }
+    val orderedProviders = remember(state.providers, openingTarget) {
+        state.providers.prioritizeDrawerGroup { it.id == openingTarget?.providerId }
     }
-    val includeFollowAssistant = state.followAssistantLabel != null && onFollowAssistant != null
-    val showFollowAssistant = includeFollowAssistant &&
-        (normalizedQuery.isBlank() ||
-            state.followAssistantLabel?.contains(normalizedQuery, ignoreCase = true) == true)
-    val automaticLabel = stringResource(R.string.ai_model_automatic_group)
-    val pages = remember(state.providers, includeFollowAssistant, automaticLabel) {
-        buildList {
-            if (includeFollowAssistant) {
-                add(AiModelSelectionPage(
-                    key = FOLLOW_ASSISTANT_PAGE,
-                    label = automaticLabel,
-                    iconRes = R.drawable.ic_ai_chat_suggestion,
-                ))
-            }
-            state.providers.forEach { provider ->
-                add(AiModelSelectionPage(
-                    key = providerPageKey(provider.id),
-                    label = provider.name,
-                    iconRes = provider.iconRes,
-                    providerId = provider.id,
-                ))
-            }
+    val filteredProviders = remember(orderedProviders, normalizedQuery) {
+        orderedProviders.filterModels(normalizedQuery)
+    }
+    val openingPosition = remember(openingTarget, filteredProviders) {
+        openingTarget?.position(filteredProviders)
+    }
+    val pages = remember(orderedProviders) {
+        orderedProviders.map { provider ->
+            AiModelSelectionPage(
+                key = providerPageKey(provider.id),
+                label = provider.name,
+                iconRes = provider.iconRes,
+                providerId = provider.id,
+            )
         }
     }
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val currentPages by rememberUpdatedState(pages)
     val currentOnProviderOpen by rememberUpdatedState<(String) -> Unit>({ openProvider(it) })
-    val selectedTarget = remember(state, includeFollowAssistant) {
-        state.selectedTarget(includeFollowAssistant)
-    }
-    val selectedVisible = selectedTarget?.position(filteredProviders, showFollowAssistant)
+    val selectedVisible = selectedTarget?.position(filteredProviders)
+    val hasSavedSelection = state.selectedProviderId.isNotBlank() || state.selectedModelId.isNotBlank()
     val refreshInteractionSource = remember { MutableInteractionSource() }
     val locateInteractionSource = remember { MutableInteractionSource() }
     val searchInteractionSource = remember { MutableInteractionSource() }
+    var appliedQuery by remember { mutableStateOf("") }
 
     LaunchedEffect(isLoading, pages) {
         if (!initialPageChosen && !isLoading && pages.isNotEmpty()) {
             initialPageChosen = true
-            if (!includeFollowAssistant) {
-                val firstWithModels = pages.indexOfFirst { page ->
-                    state.providers.any { it.id == page.providerId && it.models.isNotEmpty() }
-                }
-                if (firstWithModels > 0) pagerState.scrollToPage(firstWithModels)
+            val firstWithModels = pages.indexOfFirst { page ->
+                state.providers.any { it.id == page.providerId && it.models.isNotEmpty() }
             }
+            if (firstWithModels > 0) pagerState.scrollToPage(firstWithModels)
         }
     }
     LaunchedEffect(normalizedQuery) {
-        if (!locatingSelection) listStates.values.toList().forEach { it.scrollToItem(0) }
+        if (normalizedQuery == appliedQuery) return@LaunchedEffect
+        appliedQuery = normalizedQuery
+        if (!locatingSelection) listStates.values.forEach { it.requestScrollToItem(0) }
     }
     LaunchedEffect(searchExpanded) {
         if (searchExpanded) {
@@ -291,10 +277,10 @@ internal fun AiModelSelectionSheet(
             }
         }
     }
-    LaunchedEffect(locateRequest, filteredProviders, showFollowAssistant, pages) {
+    LaunchedEffect(locateRequest, filteredProviders, pages) {
         if (locateRequest == 0) return@LaunchedEffect
         val target = locateTarget ?: return@LaunchedEffect
-        val position = target.position(filteredProviders, showFollowAssistant)
+        val position = target.position(filteredProviders)
         val page = pages.indexOfFirst { it.key == position?.pageKey }
         if (position == null || page < 0) {
             locatingSelection = false
@@ -407,6 +393,19 @@ internal fun AiModelSelectionSheet(
                     else ngDrawerPrimaryTextColor(colorResource(R.color.ng_on_surface)),
                 )
             }
+            if (hasSavedSelection && onClear != null) {
+                Box(
+                    modifier = Modifier.size(40.dp).clickable(role = Role.Button, onClick = onClear),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_clear),
+                        contentDescription = stringResource(R.string.ai_clear_selected_model),
+                        modifier = Modifier.size(22.dp),
+                        tint = ngDrawerPrimaryTextColor(colorResource(R.color.ng_on_surface)),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
 
@@ -455,7 +454,7 @@ internal fun AiModelSelectionSheet(
                                 page = page,
                                 selected = pagerState.currentPage == index,
                                 onClick = {
-                                    page.providerId?.let { openProvider(it) }
+                                    openProvider(page.providerId)
                                     if (pagerState.currentPage != index) {
                                         scope.launch { pagerState.animateScrollToPage(index) }
                                     }
@@ -503,34 +502,22 @@ internal fun AiModelSelectionSheet(
                         },
                 ) { pageIndex ->
                     val page = pages[pageIndex]
-                    val listState = listStates.getOrPut(page.key) { LazyListState() }
+                    val listState = listStates.getOrPut(page.key) {
+                        LazyListState(
+                            firstVisibleItemIndex = openingPosition?.takeIf { it.pageKey == page.key }?.row ?: 0,
+                        )
+                    }
                     val provider = filteredProviders.firstOrNull { it.id == page.providerId }
                     val originalProvider = state.providers.firstOrNull { it.id == page.providerId }
-                    val fetchStatus = page.providerId?.let { fetchStatuses[it] }
+                    val fetchStatus = fetchStatuses[page.providerId]
                     when {
-                        page.providerId == null && showFollowAssistant -> {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = 10.dp),
-                            ) {
-                                item(key = FOLLOW_ASSISTANT_PAGE) {
-                                    AiFollowAssistantModelCard(
-                                        label = requireNotNull(state.followAssistantLabel),
-                                        summary = stringResource(R.string.ai_context_compaction_model_follow_summary),
-                                        selected = state.followAssistantSelected,
-                                        onClick = requireNotNull(onFollowAssistant),
-                                    )
-                                }
-                            }
-                        }
-                        page.providerId != null && fetchStatus == AiModelCatalogFetchStatus.LOADING -> {
+                        fetchStatus == AiModelCatalogFetchStatus.LOADING -> {
                             AiModelCatalogMessage(
                                 text = stringResource(R.string.loading),
                                 loading = true,
                             )
                         }
-                        page.providerId != null && originalProvider?.needsFetch == true -> {
+                        originalProvider?.needsFetch == true -> {
                             val failed = fetchStatus == AiModelCatalogFetchStatus.FAILED
                             AiModelCatalogMessage(
                                 text = stringResource(
@@ -543,14 +530,14 @@ internal fun AiModelSelectionSheet(
                                 onAction = { openProvider(page.providerId, retry = true) },
                             )
                         }
-                        page.providerId != null && originalProvider?.noEnabledModels == true -> {
+                        originalProvider?.noEnabledModels == true -> {
                             AiModelSelectionMessage(
                                 stringResource(R.string.ai_model_none_enabled), Modifier.fillMaxSize(),
                             )
                         }
-                        page.providerId == null || provider == null || provider.models.isEmpty() -> {
+                        provider == null || provider.models.isEmpty() -> {
                             val message = if (normalizedQuery.isNotBlank() &&
-                                (page.providerId == null || originalProvider?.models?.isNotEmpty() == true)
+                                originalProvider?.models?.isNotEmpty() == true
                             ) {
                                 stringResource(R.string.ai_model_search_empty)
                             } else {
@@ -604,20 +591,11 @@ private fun AiModelSelectionTab(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (page.providerId == null) {
-                Icon(
-                    painter = painterResource(page.iconRes),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = color,
-                )
-            } else {
-                Image(
-                    painter = painterResource(page.iconRes),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            AiModelLogo(
+                iconRes = page.iconRes,
+                modifier = Modifier.size(20.dp),
+                onDark = ngDrawerPrimaryTextColor(Color(NgTheme.colors.onSurface)),
+            )
             Text(
                 text = page.label,
                 color = color,
@@ -682,6 +660,7 @@ private fun AiModelCatalogMessage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiModelSelectionCard(
     model: AiModelSelectionItemUiModel,
@@ -715,9 +694,8 @@ private fun AiModelSelectionCard(
                     .padding(7.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painter = painterResource(model.iconRes),
-                    contentDescription = null,
+                AiModelLogo(
+                    iconRes = model.iconRes,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -733,94 +711,60 @@ private fun AiModelSelectionCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (model.capabilities.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.padding(top = 6.dp),
+                if (model.textTrial) {
+                    Text(
+                        text = stringResource(R.string.ai_model_try_as_text_chat),
+                        modifier = Modifier.padding(top = 4.dp),
+                        color = ngDrawerSecondaryTextColor(colorResource(R.color.ng_on_surface_variant)),
+                        fontSize = 12.sp,
+                    )
+                }
+                val contextWindowLabel = model.contextWindow?.let {
+                    stringResource(R.string.ai_catalog_context_badge, assistantContextWindowLabel(it))
+                }
+                val metadata = listOfNotNull(contextWindowLabel, model.creditMultiplierLabel)
+                val hasTags = !model.textTrial && model.capabilities.isNotEmpty()
+                if (hasTags || metadata.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.padding(top = if (hasTags) 6.dp else 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        model.capabilities.forEach { capability ->
-                            AiSelectionCapabilityIcon(capability)
+                        val centered = Modifier.align(Alignment.CenterVertically)
+                        if (hasTags) {
+                            model.capabilities.forEach { AiModelCapabilityIcon(it, centered) }
+                        }
+                        metadata.forEachIndexed { index, label ->
+                            Text(
+                                text = label,
+                                modifier = centered.padding(start = if (hasTags || index > 0) 6.dp else 0.dp),
+                                color = ngDrawerSecondaryTextColor(colorResource(R.color.ng_on_surface_variant)),
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-                } else {
+                } else if (!model.textTrial) {
                     Spacer(Modifier.height(6.dp))
+                }
+                model.generationHintRes?.let { hint ->
+                    Text(
+                        text = stringResource(hint),
+                        modifier = Modifier.padding(top = 4.dp),
+                        color = ngDrawerSecondaryTextColor(colorResource(R.color.ng_on_surface_variant)),
+                        fontSize = 12.sp,
+                    )
                 }
             }
         }
-        AiModelSelectionIndicator(selected)
+        AiSelectionCardIndicator(selected)
     }
 }
 
 @Composable
-private fun AiFollowAssistantModelCard(
-    label: String,
-    summary: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(ngDrawerContentCardColor()),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(colorResource(R.color.ng_icon_container))
-                    .padding(7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_ai_chat_suggestion),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    tint = Color(NgTheme.colors.primary),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    color = ngDrawerPrimaryTextColor(colorResource(R.color.ng_on_surface)),
-                    fontSize = 16.sp,
-                    lineHeight = 19.sp,
-                    letterSpacing = 0.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = summary,
-                    modifier = Modifier.padding(top = 4.dp),
-                    color = ngDrawerSecondaryTextColor(colorResource(R.color.ng_on_surface_variant)),
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
-                    letterSpacing = 0.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        AiModelSelectionIndicator(selected)
-    }
-}
-
-@Composable
-private fun BoxScope.AiModelSelectionIndicator(selected: Boolean) {
+internal fun BoxScope.AiSelectionCardIndicator(selected: Boolean) {
     if (!selected) return
     Box(
         modifier = Modifier.matchParentSize(),
@@ -830,28 +774,6 @@ private fun BoxScope.AiModelSelectionIndicator(selected: Boolean) {
                 .width(6.dp)
                 .fillMaxHeight()
                 .background(Color(NgTheme.colors.primary)),
-        )
-    }
-}
-
-@Composable
-private fun AiSelectionCapabilityIcon(capability: ModelCapabilityTag) {
-    val tint = Color(capability.color)
-    Box(
-        modifier = Modifier
-            .padding(end = 4.dp)
-            .size(20.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(tint.copy(alpha = 24f / 255f))
-            .border(1.dp, tint, RoundedCornerShape(5.dp))
-            .padding(3.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(capability.iconRes),
-            contentDescription = stringResource(capability.labelRes),
-            modifier = Modifier.fillMaxSize(),
-            tint = tint,
         )
     }
 }

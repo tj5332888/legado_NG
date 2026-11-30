@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -51,23 +52,33 @@ class AiModelSelectionSheetInteractionTest {
     @Test
     fun tabsSwipeSearchAndLocatePreserveModelSelection() {
         val selected = mutableListOf<Pair<String, String>>()
-        val state = AiModelSelectionSheetState(
-            title = "Models", emptyText = "No models", providers = providers,
+        val earlierModels = List(20) { index ->
+            providers[1].models.single().copy(id = "other-$index", name = "Other model $index")
+        }
+        val loaded = listOf(providers[0], providers[1].copy(models = earlierModels + providers[1].models))
+        var state by mutableStateOf(AiModelSelectionSheetState(
+            title = "Models", emptyText = "No models", providers = emptyList(),
             selectedProviderId = "b", selectedModelId = "Beta",
-        )
+        ))
+        var loading by mutableStateOf(true)
         composeRule.setContent {
             NgAppTheme(snapshot = snapshot, updateSystemBars = false) {
                 AiModelSelectionSheet(
-                    state = state, isRefreshing = false, onRefresh = {},
+                    state = state, isLoading = loading, isRefreshing = false, onRefresh = {},
                     onSelect = { provider, model -> selected += provider to model },
                 )
             }
         }
 
-        composeRule.onNodeWithText("Provider A").assertIsSelected()
-        composeRule.onRoot().performTouchInput { swipeLeft() }
+        composeRule.runOnIdle {
+            state = state.copy(providers = loaded)
+            loading = false
+        }
         composeRule.onNodeWithText("Provider B").assertIsSelected()
         composeRule.onNodeWithText("Beta").assertIsDisplayed()
+        composeRule.onRoot().performTouchInput { swipeLeft() }
+        composeRule.onNodeWithText("Provider A").assertIsSelected()
+        composeRule.onNodeWithText("Provider B").performClick().assertIsSelected()
         composeRule.runOnIdle { assertTrue(selected.isEmpty()) }
 
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -75,12 +86,39 @@ class AiModelSelectionSheetInteractionTest {
         composeRule.onNode(hasSetTextAction()).performTextInput("Alpha")
         composeRule.onNodeWithText("No matching models").assertIsDisplayed()
         composeRule.onNodeWithText("Provider A").performClick().assertIsSelected()
-        composeRule.onNodeWithText("Alpha").assertIsDisplayed()
+        composeRule.onNode(hasText("Alpha") and !hasSetTextAction()).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(context.getString(R.string.ai_locate_selected_model)).performClick()
         composeRule.onNodeWithText("Provider B").assertIsSelected()
         composeRule.onNodeWithText("Beta").assertIsDisplayed()
         composeRule.onNodeWithText("Beta").performClick()
         composeRule.runOnIdle { assertEquals(listOf("b" to "Beta"), selected) }
+    }
+
+    @Test
+    fun clearRemainsAvailableWhenTheSavedModelIsMissingFromTheCatalog() {
+        var state by mutableStateOf(AiModelSelectionSheetState(
+            title = "Models", emptyText = null, providers = providers,
+            selectedProviderId = "b", selectedModelId = "Unavailable",
+        ))
+        var clearCount = 0
+        composeRule.setContent {
+            NgAppTheme(snapshot = snapshot, updateSystemBars = false) {
+                AiModelSelectionSheet(
+                    state = state, isRefreshing = false, onRefresh = {},
+                    onClear = {
+                        clearCount++
+                        state = state.copy(selectedProviderId = "", selectedModelId = "")
+                    },
+                    onSelect = { _, _ -> error("Clear must not select a model") },
+                )
+            }
+        }
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clear = composeRule.onNodeWithContentDescription(context.getString(R.string.ai_clear_selected_model))
+        clear.assertIsDisplayed().performClick()
+        clear.assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, clearCount) }
     }
 
     @Test
@@ -176,46 +214,6 @@ class AiModelSelectionSheetInteractionTest {
         composeRule.runOnIdle { assertTrue(calls.isEmpty()) }
         composeRule.onRoot().performTouchInput { swipeLeft() }
         composeRule.runOnIdle { assertEquals(listOf("empty"), calls) }
-    }
-
-    @Test
-    fun searchOnAutomaticPageShowsNoMatchingModels() {
-        val state = AiModelSelectionSheetState(
-            title = "Models", emptyText = null, providers = providers,
-            followAssistantLabel = "Follow chat model",
-        )
-        composeRule.setContent {
-            NgAppTheme(snapshot = snapshot, updateSystemBars = false) {
-                AiModelSelectionSheet(
-                    state = state, isRefreshing = false, onRefresh = {},
-                    onSelect = { _, _ -> }, onFollowAssistant = {},
-                )
-            }
-        }
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        composeRule.onNodeWithContentDescription(context.getString(R.string.ai_search_model)).performClick()
-        composeRule.onNode(hasSetTextAction()).performTextInput("Beta")
-        composeRule.onNodeWithText("No matching models").assertIsDisplayed()
-    }
-
-    @Test
-    fun automaticPageKeepsFollowAssistantAction() {
-        var followed = false
-        val state = AiModelSelectionSheetState(
-            title = "Models", emptyText = null, providers = providers,
-            followAssistantLabel = "Follow chat model", followAssistantSelected = true,
-        )
-        composeRule.setContent {
-            NgAppTheme(snapshot = snapshot, updateSystemBars = false) {
-                AiModelSelectionSheet(
-                    state = state, isRefreshing = false, onRefresh = {}, onSelect = { _, _ -> },
-                    onFollowAssistant = { followed = true },
-                )
-            }
-        }
-        composeRule.onNodeWithText("Automatic").assertIsSelected()
-        composeRule.onNodeWithText("Follow chat model").performClick()
-        composeRule.runOnIdle { assertTrue(followed) }
     }
 
     private fun provider(id: String, name: String, modelName: String) = AiModelSelectionProviderUiModel(

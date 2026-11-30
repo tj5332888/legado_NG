@@ -1,15 +1,7 @@
 package io.legado.app.help.ai
 
 interface AiProvider {
-
     suspend fun listModels(setting: AiProviderSetting): List<AiModel>
-
-    suspend fun generateText(
-        setting: AiProviderSetting,
-        messages: List<AiMessage>,
-        params: AiTextParams = AiTextParams()
-    ): AiTextResult
-
 }
 
 data class AiTextParams(
@@ -18,7 +10,10 @@ data class AiTextParams(
     val enableThinking: Boolean = false,
     val disableThinking: Boolean = false,
     val reasoningEffort: String? = null,
-    val jsonResponse: Boolean = false
+    val jsonResponse: Boolean = false,
+    val assistantReasoningProtocol: AiReasoningProtocol? = null,
+    val assistantReasoningMaxTokens: Int? = null,
+    internal val networkLogSource: String? = null,
 )
 
 data class AiTextResult(

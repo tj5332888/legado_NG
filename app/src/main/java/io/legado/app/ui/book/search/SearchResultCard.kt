@@ -96,12 +96,15 @@ internal fun SearchResultCard(
     cardCornerRadius: Dp = 18.dp,
     minCardHeight: Dp = 120.dp,
     cardContentPadding: Dp = 10.dp,
+    cardContentTopPadding: Dp = cardContentPadding,
     coverWidth: Dp = 78.dp,
     coverHeight: Dp = 116.5.dp,
     cardBackgroundColorRes: Int = R.color.ng_surface_card,
     cardStrokeColorRes: Int = R.color.ng_settings_item_stroke,
     cardBorderWidth: Dp = 0.8.dp,
     coverBitmapCache: SearchCoverBitmapCache? = null,
+    showIntro: Boolean = true,
+    onAccent: Color = Color.White,
 ) {
     val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -115,7 +118,6 @@ internal fun SearchResultCard(
     val primaryText = colorResource(R.color.primaryText)
     val secondaryText = colorResource(R.color.secondaryText)
     val accent = Color(NgTheme.colors.primary)
-    val onAccent = Color.White
     val textStyle = SearchCardTextStyle
 
     Row(
@@ -136,7 +138,12 @@ internal fun SearchResultCard(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(cardContentPadding),
+            .padding(
+                start = cardContentPadding,
+                top = cardContentTopPadding,
+                end = cardContentPadding,
+                bottom = cardContentPadding,
+            ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -216,16 +223,18 @@ internal fun SearchResultCard(
                     color = secondaryText,
                 )
             }
-            Text(
-                text = book.trimIntro(context),
-                color = secondaryText,
-                fontSize = 12.sp,
-                minLines = 1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 16.sp,
-                style = textStyle
-            )
+            if (showIntro) {
+                Text(
+                    text = book.trimIntro(context),
+                    color = secondaryText,
+                    fontSize = 12.sp,
+                    minLines = 1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 16.sp,
+                    style = textStyle
+                )
+            }
         }
     }
 }

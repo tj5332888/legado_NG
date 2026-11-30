@@ -3,6 +3,7 @@ package io.legado.app.ui.association
 import android.app.Dialog
 import android.content.DialogInterface
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -93,6 +94,7 @@ import io.legado.app.ui.design.components.compose.NgLongDrawerHeader
 import io.legado.app.ui.design.components.compose.NgManagementDrawerPanel
 import io.legado.app.ui.design.components.compose.NgManagementDrawerPanelVariant
 import io.legado.app.ui.design.components.compose.NgStatusTag
+import io.legado.app.ui.design.components.compose.rememberNgDrawerThemeProfile
 import io.legado.app.ui.design.theme.NgAppTheme
 import io.legado.app.ui.design.theme.NgTheme
 import io.legado.app.ui.widget.dialog.CodeDialog
@@ -105,6 +107,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private const val BOOK_SOURCE_IMPORT_SHEET_HEIGHT_RATIO = 0.90f
 private val BookSourceImportRowMinHeight = 54.dp
@@ -138,6 +141,7 @@ class ImportBookSourceDialog() : BottomSheetDialogFragment(), CodeDialog.Callbac
     private var customGroupName by mutableStateOf<String?>(null)
     private var addToExistingGroup by mutableStateOf(false)
     private var groupSuggestions by mutableStateOf<List<String>>(emptyList())
+    private val isEditorPreview get() = arguments?.getBoolean(ARG_EDITOR_PREVIEW) == true
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog =
         BottomSheetDialog(requireContext(), theme)
@@ -158,6 +162,7 @@ class ImportBookSourceDialog() : BottomSheetDialogFragment(), CodeDialog.Callbac
         (view as ComposeView).setContent {
             NgAppTheme(updateSystemBars = false) {
                 BookSourceImportDrawer(
+                    editorPreview = isEditorPreview,
                     sources = sources,
                     localSources = viewModel.checkSources,
                     selectedIndices = selectedIndices,
@@ -213,7 +218,11 @@ class ImportBookSourceDialog() : BottomSheetDialogFragment(), CodeDialog.Callbac
         when {
             source.isNullOrEmpty() -> dismissAllowingStateLoss()
             viewModel.successLiveData.value == null && viewModel.errorLiveData.value == null -> {
-                viewModel.importSource(source)
+                if (isEditorPreview) {
+                    viewModel.importEditorPreview(source)
+                } else {
+                    viewModel.importSource(source)
+                }
             }
         }
     }
@@ -382,9 +391,19 @@ class ImportBookSourceDialog() : BottomSheetDialogFragment(), CodeDialog.Callbac
         }
     }
 
-    private companion object {
-        const val ARG_SOURCE = "source"
-        const val ARG_FINISH_ON_DISMISS = "finishOnDismiss"
+    companion object {
+        private const val ARG_SOURCE = "source"
+        private const val ARG_FINISH_ON_DISMISS = "finishOnDismiss"
+        private const val ARG_EDITOR_PREVIEW = "editorPreview"
+        internal const val EDITOR_PREVIEW_PREFIX = "book-source-editor-preview-"
+
+        internal fun createEditorPreviewFile(cacheDir: File): File =
+            File.createTempFile(EDITOR_PREVIEW_PREFIX, ".json", cacheDir)
+
+        internal fun forEditorPreview(file: File): ImportBookSourceDialog =
+            ImportBookSourceDialog(Uri.fromFile(file).toString()).apply {
+                arguments?.putBoolean(ARG_EDITOR_PREVIEW, true)
+            }
     }
 }
 
@@ -396,6 +415,7 @@ private enum class BookSourceImportDrawerScreen {
 
 @Composable
 private fun BookSourceImportDrawer(
+    editorPreview: Boolean,
     sources: List<BookSourceImportItem>,
     localSources: List<BookSourcePart?>,
     selectedIndices: Set<Int>,
@@ -439,6 +459,7 @@ private fun BookSourceImportDrawer(
     NgBottomDrawerSurface(
         modifier = Modifier.fillMaxSize(),
         contentCardStyle = NgDrawerContentCardStyle.ADAPTIVE,
+        themeProfile = if (editorPreview) null else rememberNgDrawerThemeProfile(),
     ) {
         Column(
             modifier = Modifier

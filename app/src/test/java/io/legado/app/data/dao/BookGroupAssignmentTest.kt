@@ -35,9 +35,9 @@ class BookGroupAssignmentTest {
 
     @Test
     fun batchAddKeepsEachBooksOwnGroupsAndTheLatestReadingProgress() {
-        val first = Book(bookUrl = "first", group = 1, durChapterPos = 10)
-        val second = Book(bookUrl = "second", group = 2)
-        val untouched = Book(bookUrl = "untouched", group = 8)
+        val first = Book(bookUrl = "first", name = "书一", author = "作者一", group = 1, durChapterPos = 10)
+        val second = Book(bookUrl = "second", name = "书二", author = "作者二", group = 2)
+        val untouched = Book(bookUrl = "untouched", name = "书三", author = "作者三", group = 8)
         db.bookDao.insert(first, second, untouched)
         // The selected book objects still contain the old position when the user confirms.
         db.bookDao.upProgress(first.bookUrl, 1234)
@@ -53,7 +53,7 @@ class BookGroupAssignmentTest {
 
     @Test
     fun addingAPartlyJoinedGroupFillsMissingMembershipsAndIsIdempotent() {
-        db.bookDao.insert(Book(bookUrl = "first", group = 3), Book(bookUrl = "second", group = 4))
+        db.bookDao.insert(Book(bookUrl = "first", name = "书一", author = "作者一", group = 3), Book(bookUrl = "second", name = "书二", author = "作者二", group = 4))
         repeat(2) {
             db.runInTransaction {
                 listOf("first", "second").forEach { db.bookDao.addGroups(it, 2) }
@@ -65,7 +65,7 @@ class BookGroupAssignmentTest {
 
     @Test
     fun movingToAnExistingMembershipRemovesTheOtherMemberships() {
-        db.bookDao.insert(Book(bookUrl = "first", group = 3, durChapterPos = 765))
+        db.bookDao.insert(Book(bookUrl = "first", name = "书一", author = "作者一", group = 3, durChapterPos = 765))
         db.bookDao.setGroups("first", 2)
         assertEquals(2L, db.bookDao.getBook("first")!!.group)
         assertEquals(765, db.bookDao.getBook("first")!!.durChapterPos)
@@ -78,7 +78,7 @@ class BookGroupAssignmentTest {
             BookGroup(groupId = 1, groupName = "在读", order = 1),
             BookGroup(groupId = Long.MIN_VALUE, groupName = "第64组", order = 2),
         )
-        db.bookDao.insert(Book(bookUrl = "first", group = 1))
+        db.bookDao.insert(Book(bookUrl = "first", name = "书一", author = "作者一", group = 1))
         db.bookDao.addGroups("first", Long.MIN_VALUE)
 
         assertEquals(listOf("first"), db.bookDao.getBooksByGroup(Long.MIN_VALUE).map { it.bookUrl })

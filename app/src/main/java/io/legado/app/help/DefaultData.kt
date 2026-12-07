@@ -19,7 +19,6 @@ import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.splitNotBlank
 import splitties.init.appCtx
-import java.io.File
 
 object DefaultData {
 
@@ -73,7 +72,7 @@ object DefaultData {
 
     val readConfigs: List<ReadBookConfig.Config> by lazy {
         val json = String(
-            appCtx.assets.open("defaultData${File.separator}${ReadBookConfig.configFileName}")
+            appCtx.assets.open("defaultData/${ReadBookConfig.configFileName}")
                 .readBytes()
         )
         GSON.fromJsonArray<ReadBookConfig.Config>(json).getOrNull()
@@ -82,7 +81,7 @@ object DefaultData {
 
     val readHighlightRules: List<ReadHighlightRule> by lazy {
         val json = String(
-            appCtx.assets.open("defaultData${File.separator}${ReadHighlightRuleStore.fileName}")
+            appCtx.assets.open("defaultData/${ReadHighlightRuleStore.fileName}")
                 .readBytes()
         )
         GSON.fromJsonArray<ReadHighlightRule>(json).getOrNull()
@@ -91,7 +90,7 @@ object DefaultData {
 
     val txtTocRules: List<TxtTocRule> by lazy {
         val json = String(
-            appCtx.assets.open("defaultData${File.separator}txtTocRule.json")
+            appCtx.assets.open("defaultData/txtTocRule.json")
                 .readBytes()
         )
         GSON.fromJsonArray<TxtTocRule>(json).getOrNull() ?: emptyList()
@@ -99,7 +98,7 @@ object DefaultData {
 
     val rssSources: List<RssSource> by lazy {
         val json = String(
-            appCtx.assets.open("defaultData${File.separator}rssSources.json")
+            appCtx.assets.open("defaultData/rssSources.json")
                 .readBytes()
         )
         GSON.fromJsonArray<RssSource>(json).getOrDefault(emptyList())
@@ -107,7 +106,7 @@ object DefaultData {
 
     val coverRule: BookCover.CoverRule by lazy {
         val json = String(
-            appCtx.assets.open("defaultData${File.separator}coverRule.json")
+            appCtx.assets.open("defaultData/coverRule.json")
                 .readBytes()
         )
         GSON.fromJsonObject<BookCover.CoverRule>(json).getOrThrow()
@@ -115,7 +114,7 @@ object DefaultData {
 
     val dictRules: List<DictRule> by lazy {
         val json = String(
-            appCtx.assets.open("defaultData${File.separator}dictRules.json")
+            appCtx.assets.open("defaultData/dictRules.json")
                 .readBytes()
         )
         GSON.fromJsonArray<DictRule>(json).getOrThrow()
@@ -123,7 +122,7 @@ object DefaultData {
 
     val keyboardAssists: List<KeyboardAssist> by lazy {
         val json = String(
-            appCtx.assets.open("defaultData${File.separator}keyboardAssists.json")
+            appCtx.assets.open("defaultData/keyboardAssists.json")
                 .readBytes()
         )
         GSON.fromJsonArray<KeyboardAssist>(json).getOrThrow()

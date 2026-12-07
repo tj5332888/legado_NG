@@ -179,6 +179,13 @@ android {
             }
         }
     }
+
+    // Unit tests spin up local stub servers with com.sun.net.httpserver,
+    // but AGP compiles Kotlin unit tests with -no-jdk (android.jar only,
+    // which lacks that package). Turn noJdk off for that one task.
+    tasks.matching { it.name == 'compileAppDebugUnitTestKotlin' }.configureEach {
+        compilerOptions.noJdk.set(false)
+    }
 }
 
 dependencies {

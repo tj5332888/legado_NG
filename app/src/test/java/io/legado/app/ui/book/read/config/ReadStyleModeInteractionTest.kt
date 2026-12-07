@@ -244,6 +244,7 @@ class ReadStyleModeInteractionTest {
     ) = ReadStyleActions(
         onPageSelected = {}, onCreatePreset = {}, onSelectPreset = {}, onImportPreset = {},
         onEditPreset = {}, onExportPreset = {}, onDeletePreset = {}, onRestoreCurrentPreset = {},
+        onFloatingLiquidGlassChanged = {},
         onRestoreAllPresets = {}, onEpubStyleChanged = {}, onOnlyThisBookChanged = {},
         onShareLayoutChanged = {}, onGlobalFloatingFollowAppChanged = {}, onImportHighlights = {},
         onBeginHighlightSelection = {}, onRestoreBuiltInHighlights = {}, onToggleHighlightSelection = {},

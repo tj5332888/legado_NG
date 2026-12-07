@@ -2,7 +2,7 @@ package io.legado.app.help.book
 
 import io.legado.app.constant.AppPattern
 import io.legado.app.model.analyzeRule.AnalyzeUrl.Companion.paramPattern
-import io.legado.app.utils.GSON
+import io.legado.app.utils.GSONStrict
 import io.legado.app.utils.fromJsonObject
 import java.util.regex.Matcher
 import java.util.regex.Pattern
@@ -50,7 +50,7 @@ object ExportContentImageProcessor {
         val optionMatcher = paramPattern.matcher(src)
         if (!optionMatcher.find()) return false
         val optionJson = src.substring(optionMatcher.end())
-        return GSON.fromJsonObject<Map<String, String>>(optionJson)
+        return GSONStrict.fromJsonObject<Map<String, String>>(optionJson)
             .getOrNull()
             ?.get("click")
             ?.isNotBlank() == true

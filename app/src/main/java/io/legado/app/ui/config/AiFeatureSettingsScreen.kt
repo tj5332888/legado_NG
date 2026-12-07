@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -32,9 +31,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.R
+import io.legado.app.help.ai.AiBuiltinFeature
+import io.legado.app.help.ai.AiBuiltinImageFeature
 import io.legado.app.help.ai.AiConfig
 import io.legado.app.help.ai.AiExternalSearchSettings
+import io.legado.app.help.ai.AiModelSelection
 import io.legado.app.help.ai.AiProviderSetting
+import io.legado.app.help.ai.aiBuiltinModels
+import io.legado.app.help.ai.aiBuiltinImageModels
+import io.legado.app.help.ai.AiTextModelResolution
+import io.legado.app.help.ai.resolveBuiltinTextModel
+import io.legado.app.help.ai.imageGenerationModel
 import io.legado.app.ui.design.components.NgSettingsTrailing
 import io.legado.app.ui.design.components.compose.NgDockSlider
 import io.legado.app.ui.design.components.compose.NgExpandableSettingsItem
@@ -55,9 +62,8 @@ import kotlin.math.roundToInt
 @Immutable
 internal data class AiPurifyModelSettingsScreenState(
     val modelSummary: String = "",
-    val reasoningSummary: String = "",
+    val reasoning: AiReasoningSetting = AiReasoningSetting(),
     val settingsSummary: String = "",
-    val reasoningAvailable: Boolean = false,
 )
 
 internal sealed interface AiPurifyModelSettingsAction {
@@ -76,15 +82,11 @@ internal fun AiPurifyModelSettingsScreen(
             title = stringResource(R.string.ai_purify_model_setting),
             summary = state.modelSummary,
             iconRes = R.drawable.ic_ai_purify,
-            summaryMaxLines = 2,
             onClick = { onAction(AiPurifyModelSettingsAction.SelectModel) },
         )
-        AiSettingsEntry(
+        AiReasoningSettingsEntry(
             title = stringResource(R.string.ai_purify_reasoning_level),
-            summary = state.reasoningSummary,
-            iconRes = R.drawable.ic_ai_capability_reasoning,
-            summaryMaxLines = 2,
-            modifier = Modifier.alpha(if (state.reasoningAvailable) 1f else 0.55f),
+            setting = state.reasoning,
             onClick = { onAction(AiPurifyModelSettingsAction.SelectReasoning) },
         )
         AiSettingsEntry(
@@ -99,45 +101,32 @@ internal fun AiPurifyModelSettingsScreen(
 @Immutable
 internal data class AiCharacterCardModelSettingsState(
     val modelSummary: String = "",
-    val reasoningSummary: String = "",
-    val reasoningAvailable: Boolean = false,
+    val reasoning: AiReasoningSetting = AiReasoningSetting(),
     val concurrencyLimit: Int = AiConfig.DEFAULT_CHARACTER_CARD_CONCURRENCY_LIMIT,
+    val imageModelSummary: String = "",
 )
 
 internal fun Context.characterCardModelSettingsState(
     providers: List<AiProviderSetting>,
 ): AiCharacterCardModelSettingsState {
-    val selected = AiConfig.selectedCharacterCardModel(providers)
-    val modelSummary = when {
-        selected != null -> getString(
-            R.string.ai_purify_model_selected_summary,
-            selected.model.displayName(),
-            selected.provider.name,
-        )
-        AiConfig.characterCardModelId.isBlank() -> getString(R.string.ai_purify_model_not_selected)
-        else -> getString(R.string.ai_purify_model_unavailable)
-    }
-    val reasoningAvailable = selected?.model?.supportsReasoning() == true
-    val reasoningSummary = when {
-        selected == null -> getString(R.string.ai_purify_reasoning_select_model_first)
-        !reasoningAvailable -> getString(R.string.ai_purify_reasoning_unsupported)
-        else -> AiConfig.characterCardReasoningLevel.displayName(this)
-    }
     return AiCharacterCardModelSettingsState(
-        modelSummary = modelSummary,
-        reasoningSummary = reasoningSummary,
-        reasoningAvailable = reasoningAvailable,
+        modelSummary = builtinFeatureModelSummary(AiBuiltinFeature.CHARACTER_CARD, providers),
+        reasoning = builtinReasoningSetting(AiBuiltinFeature.CHARACTER_CARD, providers),
         concurrencyLimit = AiConfig.characterCardConcurrencyLimit,
+        imageModelSummary = imageGenerationModelSummary(providers, AiBuiltinImageFeature.CHARACTER_CARD),
     )
 }
 
 @Composable
 internal fun AiCharacterCardModelSettingsScreen(
     state: AiCharacterCardModelSettingsState,
+    enabledPortraitStyles: Int,
+    onManagePortraitStyles: () -> Unit,
     onSelectModel: () -> Unit,
     onSelectReasoning: () -> Unit,
     onConcurrencyLimitChange: (Int) -> Unit,
     onConcurrencyLimitChangeFinished: () -> Unit,
+    onSelectImageModel: () -> Unit,
 ) {
     var concurrencyExpanded by rememberSaveable { mutableStateOf(false) }
     val concurrencyTitle = stringResource(R.string.ai_character_card_concurrency_limit)
@@ -147,14 +136,11 @@ internal fun AiCharacterCardModelSettingsScreen(
             title = stringResource(R.string.ai_character_card_model),
             summary = state.modelSummary,
             iconRes = R.drawable.ic_read_menu_characters,
-            summaryMaxLines = 2,
             onClick = onSelectModel,
         )
-        AiSettingsEntry(
+        AiReasoningSettingsEntry(
             title = stringResource(R.string.ai_purify_reasoning_level),
-            summary = state.reasoningSummary,
-            iconRes = R.drawable.ic_ai_capability_reasoning,
-            modifier = Modifier.alpha(if (state.reasoningAvailable) 1f else 0.55f),
+            setting = state.reasoning,
             onClick = onSelectReasoning,
         )
         NgExpandableSettingsItem(
@@ -181,16 +167,43 @@ internal fun AiCharacterCardModelSettingsScreen(
                 onValueChangeFinished = onConcurrencyLimitChangeFinished,
             )
         }
+        AiSettingsEntry(
+            title = stringResource(R.string.ai_image_generation_model),
+            summary = state.imageModelSummary,
+            iconRes = R.drawable.ic_ai_model_image,
+            onClick = onSelectImageModel,
+        )
+        AiSettingsEntry(
+            title = stringResource(R.string.ai_portrait_style_manage),
+            summary = stringResource(R.string.ai_portrait_style_enabled_count, enabledPortraitStyles),
+            iconRes = R.drawable.ic_ai_portrait_style,
+            onClick = onManagePortraitStyles,
+        )
     }
+}
+
+internal fun Context.imageGenerationModelSummary(
+    providers: List<AiProviderSetting>,
+    feature: AiBuiltinImageFeature? = null,
+): String {
+    val selection = if (feature == null) {
+        aiBuiltinImageModels.defaultSelection() ?: return getString(R.string.ai_purify_model_not_selected)
+    } else {
+        aiBuiltinImageModels.overrideSelection(feature) ?: return getString(R.string.ai_builtin_follow_default)
+    }
+    val provider = providers.firstOrNull { it.id == selection.providerId }
+        ?: return getString(R.string.ai_purify_model_unavailable)
+    val model = provider.imageGenerationModel(selection.modelId)
+        ?: return getString(R.string.ai_purify_model_unavailable)
+    return model.displayName()
 }
 
 @Immutable
 internal data class AiReadAloudModelSettingsScreenState(
     val modelSummary: String = "",
-    val reasoningSummary: String = "",
+    val reasoning: AiReasoningSetting = AiReasoningSetting(),
     val preloadSummary: String = "",
     val preloadCount: Int = AiConfig.DEFAULT_READ_ALOUD_STORYBOARD_PRELOAD_COUNT,
-    val reasoningAvailable: Boolean = false,
 )
 
 internal sealed interface AiReadAloudModelSettingsAction {
@@ -211,15 +224,11 @@ internal fun AiReadAloudModelSettingsScreen(
             title = stringResource(R.string.ai_read_aloud_storyboard_model_setting),
             summary = state.modelSummary,
             iconRes = R.drawable.ic_ai,
-            summaryMaxLines = 2,
             onClick = { onAction(AiReadAloudModelSettingsAction.SelectModel) },
         )
-        AiSettingsEntry(
+        AiReasoningSettingsEntry(
             title = stringResource(R.string.ai_read_aloud_reasoning_level),
-            summary = state.reasoningSummary,
-            iconRes = R.drawable.ic_ai_capability_reasoning,
-            summaryMaxLines = 2,
-            modifier = Modifier.alpha(if (state.reasoningAvailable) 1f else 0.55f),
+            setting = state.reasoning,
             onClick = { onAction(AiReadAloudModelSettingsAction.SelectReasoning) },
         )
         NgExpandableSettingsItem(
@@ -259,7 +268,7 @@ internal fun AiReadAloudModelSettingsScreen(
 @Immutable
 internal data class AiAssistantModelSettingsScreenState(
     val modelSummary: String = "",
-    val reasoningSummary: String = "",
+    val reasoning: AiReasoningSetting = AiReasoningSetting(),
     val contextWindowSummary: String = "",
     val compactionThresholdSummary: String = "",
     val internalMcpEnabled: Boolean = false,
@@ -267,7 +276,6 @@ internal data class AiAssistantModelSettingsScreenState(
     val memoryEnabled: Boolean = false,
     val memorySummary: String = "",
     val operationPermissionSummary: String = "",
-    val reasoningAvailable: Boolean = false,
 )
 
 internal sealed interface AiAssistantModelSettingsAction {
@@ -293,15 +301,11 @@ internal fun AiAssistantModelSettingsScreen(
             title = stringResource(R.string.ai_assistant_model_setting),
             summary = state.modelSummary,
             iconRes = R.drawable.ic_ai,
-            summaryMaxLines = 2,
             onClick = { onAction(AiAssistantModelSettingsAction.SelectModel) },
         )
-        AiSettingsEntry(
+        AiReasoningSettingsEntry(
             title = stringResource(R.string.ai_assistant_reasoning_level),
-            summary = state.reasoningSummary,
-            iconRes = R.drawable.ic_ai_capability_reasoning,
-            summaryMaxLines = 2,
-            modifier = Modifier.alpha(if (state.reasoningAvailable) 1f else 0.55f),
+            setting = state.reasoning,
             onClick = { onAction(AiAssistantModelSettingsAction.SelectReasoning) },
         )
         AiSettingsEntry(
@@ -583,6 +587,135 @@ internal fun AiPurifySettingsScreen(
     }
 }
 
+internal fun Context.builtinDefaultModelSummary(providers: List<AiProviderSetting>): String {
+    val selection = aiBuiltinModels.defaultSelection() ?: return getString(R.string.ai_builtin_default_model_unset)
+    return builtinModelSummary(selection, providers, resolveBuiltinTextModel(null, selection, providers))
+}
+
+internal fun Context.builtinModelSummary(
+    selection: AiModelSelection,
+    providers: List<AiProviderSetting>,
+    result: AiTextModelResolution,
+): String = when (result) {
+    is AiTextModelResolution.Available -> result.target.model.displayName()
+    is AiTextModelResolution.Unavailable -> {
+        val provider = providers.firstOrNull { it.id == selection.providerId }
+        val name = provider?.models?.firstOrNull { it.id == selection.modelId }?.displayName() ?: selection.modelId
+        getString(R.string.ai_builtin_model_source_summary, getString(result.reason), name)
+    }
+}
+
+internal fun Context.builtinFeatureModelSummary(
+    feature: AiBuiltinFeature,
+    providers: List<AiProviderSetting>,
+): String {
+    val override = aiBuiltinModels.overrideSelection(feature)
+    val selection = override ?: aiBuiltinModels.defaultSelection() ?: return getString(R.string.ai_builtin_follow_default)
+    val result = resolveBuiltinTextModel(feature, selection, providers)
+    if (override != null) return builtinModelSummary(selection, providers, result)
+    val follow = getString(R.string.ai_builtin_follow_default)
+    if (result is AiTextModelResolution.Available) return follow
+    return getString(R.string.ai_builtin_model_source_summary, follow, builtinModelSummary(selection, providers, result))
+}
+
+@Immutable
+internal data class AiBuiltinModelSettingsState(
+    val defaultSummary: String = "",
+    val defaultImageSummary: String = "",
+    val featureSummaries: Map<AiBuiltinFeature, String> = emptyMap(),
+)
+
+internal fun Context.builtinModelSettingsState(providers: List<AiProviderSetting>): AiBuiltinModelSettingsState {
+    val default = aiBuiltinModels.defaultSelection()
+    return AiBuiltinModelSettingsState(
+        defaultSummary = default?.let {
+            builtinModelSummary(it, providers, resolveBuiltinTextModel(null, it, providers))
+        } ?: getString(R.string.ai_purify_model_not_selected),
+        defaultImageSummary = imageGenerationModelSummary(providers),
+        featureSummaries = AiBuiltinFeature.entries.associateWith { builtinFeatureModelSummary(it, providers) },
+    )
+}
+
+@Composable
+internal fun AiBuiltinModelSettingsScreen(
+    state: AiBuiltinModelSettingsState,
+    onSelectDefault: () -> Unit,
+    onSelectDefaultImage: () -> Unit,
+    onOpenFeature: (AiBuiltinFeature) -> Unit,
+) {
+    AiSingleGroupSettingsScreen {
+        AiSettingsEntry(
+            title = stringResource(R.string.ai_builtin_default_model),
+            summary = state.defaultSummary,
+            iconRes = R.drawable.ic_ai_default_model,
+            onClick = onSelectDefault,
+        )
+        AiSettingsEntry(
+            title = stringResource(R.string.ai_builtin_default_image_model),
+            summary = state.defaultImageSummary,
+            iconRes = R.drawable.ic_ai_model_image,
+            onClick = onSelectDefaultImage,
+        )
+        AiBuiltinFeature.entries.forEach { feature ->
+            val (title, icon) = when (feature) {
+                AiBuiltinFeature.PURIFY -> R.string.ai_purify to R.drawable.ic_ai_purify
+                AiBuiltinFeature.CHARACTER_CARD -> R.string.ai_character_card to R.drawable.ic_read_menu_characters
+                AiBuiltinFeature.READ_ALOUD -> R.string.ai_read_aloud to R.drawable.ic_ai_capability_tts
+                AiBuiltinFeature.SCENE_ILLUSTRATION -> R.string.ai_scene_illustration to R.drawable.ic_ai_model_image
+            }
+            AiSettingsEntry(
+                title = stringResource(title),
+                summary = state.featureSummaries[feature] ?: stringResource(R.string.ai_builtin_follow_default),
+                iconRes = icon,
+                onClick = { onOpenFeature(feature) },
+            )
+        }
+    }
+}
+
+@Immutable
+internal data class AiSceneIllustrationSettingsState(
+    val modelSummary: String = "",
+    val reasoning: AiReasoningSetting = AiReasoningSetting(),
+    val imageModelSummary: String = "",
+)
+
+@Composable
+internal fun AiSceneIllustrationSettingsScreen(
+    state: AiSceneIllustrationSettingsState,
+    onSelectModel: () -> Unit,
+    onSelectReasoning: () -> Unit,
+    onSelectImageModel: () -> Unit,
+    enabledSceneStyles: Int,
+    onManageStyles: () -> Unit,
+) {
+    AiSingleGroupSettingsScreen {
+        AiSettingsEntry(
+            title = stringResource(R.string.ai_builtin_feature_model),
+            summary = state.modelSummary,
+            iconRes = R.drawable.ic_ai_capability_reasoning,
+            onClick = onSelectModel,
+        )
+        AiReasoningSettingsEntry(
+            title = stringResource(R.string.ai_purify_reasoning_level),
+            setting = state.reasoning,
+            onClick = onSelectReasoning,
+        )
+        AiSettingsEntry(
+            title = stringResource(R.string.ai_image_generation_model),
+            summary = state.imageModelSummary,
+            iconRes = R.drawable.ic_ai_model_image,
+            onClick = onSelectImageModel,
+        )
+        AiSettingsEntry(
+            title = stringResource(R.string.ai_scene_style_manage),
+            summary = stringResource(R.string.ai_portrait_style_enabled_count, enabledSceneStyles),
+            iconRes = R.drawable.ic_ai_portrait_style,
+            onClick = onManageStyles,
+        )
+    }
+}
+
 @Composable
 private fun AiSingleGroupSettingsScreen(
     content: @Composable () -> Unit,
@@ -596,6 +729,19 @@ private fun AiSingleGroupSettingsScreen(
     ) {
         NgSettingsGroup { content() }
     }
+}
+
+@Composable
+private fun AiReasoningSettingsEntry(title: String, setting: AiReasoningSetting, onClick: () -> Unit) {
+    NgSettingsItem(
+        title = title,
+        summary = setting.summary,
+        summaryMaxLines = 2,
+        modifier = Modifier.alpha(if (setting.available) 1f else 0.55f),
+        trailingSpacing = 0.dp,
+        onClick = onClick,
+        leading = { NgSettingsIcon { AiReasoningGauge(setting.dial, Modifier.fillMaxSize()) } },
+    )
 }
 
 @Composable

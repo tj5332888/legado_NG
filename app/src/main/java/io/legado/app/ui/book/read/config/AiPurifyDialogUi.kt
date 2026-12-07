@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -76,7 +74,6 @@ import io.legado.app.ui.design.components.compose.NgFormPanel
 import io.legado.app.ui.design.components.compose.NgLongDrawerHeader
 import io.legado.app.ui.design.components.compose.NgLongDrawerHeaderVariant
 import io.legado.app.ui.design.components.compose.NgSliderStepButton
-import io.legado.app.ui.design.theme.NgSolidButtonPalette
 import io.legado.app.ui.design.theme.NgTheme
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
@@ -116,7 +113,7 @@ internal data class AiPurifyResultUi(
     val rules: List<AiPurifyRuleUi> = emptyList(),
     val paragraph: AiPurifyParagraphUi? = null,
     val autoApply: Boolean = false,
-    val skippedChapters: Int = 0,
+    val chapterFailureMessage: String? = null,
     val apply: suspend (Set<String>) -> Unit,
 ) {
     val ruleCount = if (paragraph == null) rules.size else if (paragraph.original != paragraph.cleaned) 1 else 0
@@ -355,7 +352,7 @@ internal fun AiPurifyProgressDrawer(
         trailing = {
             if (run.running) {
                 AiPurifyHeaderPill(onClick = onDetails) {
-                    AiPurifyElapsedTime(run, readerCharacterHeaderAccentColor())
+                    ReaderAiElapsedTime(run.startedAtMs, run.elapsedMs, readerCharacterHeaderAccentColor())
                 }
             } else {
                 AiPurifyRoundAction(R.drawable.ic_refresh_black_24dp, stringResource(R.string.ai_purify_drawer_retry), onRetry)
@@ -404,6 +401,7 @@ internal fun AiPurifyProgressDrawer(
                     text = when {
                         run.running -> stringResource(run.stage)
                         run.error != null -> run.error
+                        run.result?.chapterFailureMessage != null -> run.result.chapterFailureMessage
                         else -> run.scope
                     },
                     modifier = Modifier.padding(top = 6.dp),
@@ -478,7 +476,7 @@ internal fun AiPurifySummaryCard(
                 if (!reviewing) AiPurifyCaption(run.title)
             }
             Text(stringResource(run.statusLabel()), color = readerCharacterHeaderAccentColor(), fontSize = 12.sp)
-            AiPurifyElapsedTime(run)
+            ReaderAiElapsedTime(run.startedAtMs, run.elapsedMs)
         }
         NgFormGroupDivider()
         AiPurifyInfoRow(
@@ -517,11 +515,8 @@ internal fun AiPurifySummaryCard(
                     ),
                 )
             }
-            if (result.skippedChapters > 0) {
-                AiPurifyCaption(
-                    stringResource(R.string.ai_purify_drawer_skipped, result.skippedChapters),
-                    Modifier.padding(13.dp),
-                )
+            result.chapterFailureMessage?.let {
+                AiPurifyCaption(it, Modifier.padding(13.dp))
             }
         }
         run.error?.let {
@@ -541,11 +536,15 @@ private fun AiPurifyRunUi.statusLabel(): Int = when {
 }
 
 @Composable
-private fun AiPurifyElapsedTime(run: AiPurifyRunUi, foreground: Color = Color(NgTheme.colors.onSurface)) {
-    val elapsed = run.elapsedMs ?: kotlin.run {
-        val live by produceState(SystemClock.elapsedRealtime() - run.startedAtMs, run.startedAtMs) {
+internal fun ReaderAiElapsedTime(
+    startedAtMs: Long,
+    elapsedMs: Long? = null,
+    foreground: Color = Color(NgTheme.colors.onSurface),
+) {
+    val elapsed = elapsedMs ?: kotlin.run {
+        val live by produceState(SystemClock.elapsedRealtime() - startedAtMs, startedAtMs) {
             while (true) {
-                val current = (SystemClock.elapsedRealtime() - run.startedAtMs).coerceAtLeast(0)
+                val current = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0)
                 value = current
                 delay(1_000 - current % 1_000)
             }
@@ -594,7 +593,6 @@ internal fun AiPurifyDrawer(
                             if (back) R.drawable.ic_chevron_left_20 else R.drawable.ic_baseline_close,
                             stringResource(if (back) R.string.back else R.string.cancel),
                             onNavigate,
-                            accented = false,
                         )
                     }
                 },
@@ -609,26 +607,11 @@ internal fun AiPurifyRoundAction(
     @DrawableRes icon: Int,
     label: String,
     onClick: () -> Unit,
-    accented: Boolean = true,
-    filled: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val container = if (filled) {
-        val theme = NgTheme.snapshot
-        val primary = theme.colors.primary
-        remember(primary, theme.isDark) {
-            Color(NgSolidButtonPalette.resolveContainer(primary, Color.White.toArgb(), theme.isDark))
-        }
-    } else {
-        readerCharacterHeaderActionContainerColor()
-    }
-    val tint = when {
-        filled -> Color.White
-        accented -> readerCharacterHeaderAccentColor()
-        else -> Color(NgTheme.colors.onSurface)
-    }
+    val tint = readerCharacterHeaderAccentColor()
     NgThemeSheetActionButton(
-        onClick, label, enabled = enabled, containerColor = container,
+        onClick, label, enabled = enabled, containerColor = readerCharacterHeaderActionContainerColor(),
     ) {
         Icon(
             painterResource(icon), null, Modifier.size(19.dp),

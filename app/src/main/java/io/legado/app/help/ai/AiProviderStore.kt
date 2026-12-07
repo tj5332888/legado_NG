@@ -297,11 +297,15 @@ object AiProviderStore {
             unlistedModelEdits = savedProvider.unlistedModelEdits,
         )
         val baseUrl = savedProvider.baseUrl.ifBlank { default.baseUrl }
+        val name = savedProvider.name.takeUnless {
+            it.isBlank() || (default.id == AiDefaultProviders.OPENCODE_ID && it == "OpenCode")
+        } ?: default.name
         return default.copy(
             enabled = savedProvider.enabled,
-            name = savedProvider.name.ifBlank { default.name },
+            name = name,
             apiKey = savedProvider.apiKey,
             apiKeyOrigin = savedProvider.apiKeyOrigin,
+            pendingCatalogKeyFingerprint = savedProvider.pendingCatalogKeyFingerprint,
             catalogRevision = savedProvider.catalogRevision,
             catalogRefreshRequired = savedProvider.catalogRefreshRequired,
             catalogLoaded = savedProvider.catalogLoaded,

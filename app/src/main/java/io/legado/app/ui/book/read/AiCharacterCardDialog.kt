@@ -25,15 +25,20 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookCharacter
 import io.legado.app.data.entities.BookCharacterProfile
-import io.legado.app.help.ai.AiCharacterCardModel
+import io.legado.app.help.ai.AiTextModel
 import io.legado.app.help.ai.AiCharacterCardProgress
 import io.legado.app.help.ai.AiCharacterCardSession
+import io.legado.app.help.ai.AiBuiltinFeature
 import io.legado.app.help.ai.AiConfig
+import io.legado.app.help.ai.AiTextModelResolution
+import io.legado.app.help.ai.selectedTextModel
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.character.BookCharacterDrawerVariant
 import io.legado.app.ui.book.character.BookCharacterEditDialogContent
 import io.legado.app.ui.book.character.BookCharacterEditor
 import io.legado.app.ui.book.character.BookCharacterFormValue
+import io.legado.app.ui.book.character.BookCharacterPortraitDrafts
+import io.legado.app.ui.book.character.CharacterPortraitChapter
 import io.legado.app.ui.book.character.BookCharacterSilhouetteSettings
 import io.legado.app.ui.book.character.BookCharacterSilhouetteStyle
 import io.legado.app.ui.book.character.automaticCharacterSilhouetteStyle
@@ -44,7 +49,6 @@ import io.legado.app.ui.book.read.config.showReadConfirmDialog
 import io.legado.app.ui.config.AiConfigFragment
 import io.legado.app.ui.config.ConfigActivity
 import io.legado.app.ui.config.ConfigTag
-import io.legado.app.ui.config.displayName
 import io.legado.app.ui.design.components.compose.NgFormNavigationRow
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.CancellationException
@@ -69,19 +73,19 @@ internal data class ReaderCharacterCardTiming(
     fun finish(nowMs: Long): ReaderCharacterCardTiming = copy(totalElapsedMs = elapsedMillis(nowMs))
 }
 
-internal fun ReadBookActivity.readerCharacterCardModel(onMcpEnabled: () -> Unit): AiCharacterCardModel? {
+internal fun ReadBookActivity.readerCharacterCardModel(onMcpEnabled: () -> Unit): AiTextModel? {
     fun openSettings() {
         startActivity(Intent(this, ConfigActivity::class.java).apply {
             putExtra("configTag", ConfigTag.AI_CONFIG)
             putExtra(AiConfigFragment.EXTRA_INITIAL_PAGE, AiConfigFragment.PAGE_CHARACTER_CARD)
         })
     }
-    val model = AiConfig.selectedCharacterCardModel()
-    if (model == null) {
+    val result = AiBuiltinFeature.CHARACTER_CARD.selectedTextModel()
+    if (result is AiTextModelResolution.Unavailable) {
         showReadConfirmDialog(
             context = this,
             title = getString(R.string.ai_character_card),
-            message = getString(R.string.ai_character_card_pick_model),
+            message = getString(result.reason),
             confirmLabel = getString(R.string.ai_setting),
             cancelLabel = getString(R.string.cancel),
             onConfirm = ::openSettings,
@@ -102,7 +106,7 @@ internal fun ReadBookActivity.readerCharacterCardModel(onMcpEnabled: () -> Unit)
         )
         return null
     }
-    return model
+    return result.requireModel()
 }
 
 internal fun ReadBookActivity.showAiCharacterCardSelection(
@@ -119,6 +123,7 @@ internal fun ReadBookActivity.showAiCharacterCardSelection(
     val entry = BookAiAssistantLauncher.characterCardSelection(book, name, chapterIndex, chapterTitle)
     val workKey = BookCharacterProfile.workKey(book.name, book.author)
     val automaticStyle = book.automaticCharacterSilhouetteStyle()
+    val portraitDrafts = BookCharacterPortraitDrafts(applicationContext)
     val progress = MutableStateFlow(AiCharacterCardProgress())
     var job: Job? = null
     var draft by mutableStateOf<ReaderCharacterDraft?>(null)
@@ -146,7 +151,7 @@ internal fun ReadBookActivity.showAiCharacterCardSelection(
         progress.value = AiCharacterCardProgress()
         val timing = ReaderCharacterCardTiming(SystemClock.elapsedRealtime())
         generationTiming = timing
-        val session = AiCharacterCardSession(entry, model, AiConfig.characterCardReasoningLevel)
+        val session = AiCharacterCardSession(entry, model.selection, AiBuiltinFeature.CHARACTER_CARD.reasoningChoice)
         job = lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { session.generate { progress.value = it } }
@@ -226,7 +231,7 @@ internal fun ReadBookActivity.showAiCharacterCardSelection(
                         generatedFor = book,
                     )
                     style?.let {
-                        runCatching { BookCharacterSilhouetteSettings.set(applicationContext, it) }
+                        runCatching { BookCharacterSilhouetteSettings.set(applicationContext, workKey, it) }
                             .onFailure { error -> AppLog.put("保存角色剪影风格失败", error) }
                     }
                 }
@@ -257,7 +262,9 @@ internal fun ReadBookActivity.showAiCharacterCardSelection(
         bottomAligned = true,
         cancelOnTouchOutside = false,
         onDismiss = {
-            job?.cancel()
+            val closingJob = job
+            closingJob?.cancel()
+            portraitDrafts.discardAfter(closingJob)
             lifecycle.removeObserver(observer)
             bottomDialog = (bottomDialog - 1).coerceAtLeast(0)
         },
@@ -287,6 +294,7 @@ internal fun ReadBookActivity.showAiCharacterCardSelection(
                     )
                     currentDraft != null -> formState.SaveableStateProvider("editor") {
                         BookCharacterEditDialogContent(
+                            workKey = workKey,
                             title = stringResource(
                                 if (currentDraft.existing == null) R.string.create_character_card
                                 else R.string.ai_character_card_update,
@@ -295,8 +303,11 @@ internal fun ReadBookActivity.showAiCharacterCardSelection(
                             initialValue = currentDraft.form,
                             saving = saving,
                             showPortraitOptions = true,
+                            allowPortraitGeneration = currentDraft.existing == null,
+                            portraitChapter = CharacterPortraitChapter(workKey, book.bookUrl, chapterIndex),
                             automaticSilhouetteStyle = automaticStyle,
                             onConfirm = ::save,
+                            onPortraitDraft = portraitDrafts::track,
                             onClose = ::close,
                             onEditsChanged = { edited = it },
                             drawerVariant = BookCharacterDrawerVariant.READER_AI,
@@ -315,6 +326,7 @@ internal fun ReadBookActivity.showAiCharacterCardSelection(
                         )
                     }
                     else -> ReaderCharacterCardGeneration(
+                        workKey = workKey,
                         name = name,
                         progress = currentProgress,
                         error = generationError,
@@ -346,23 +358,30 @@ internal fun readerCharacterDraft(
     return ReaderCharacterDraft(form.withExistingCharacter(existing, fillMissingOnly), existing)
 }
 
-private fun BookCharacterFormValue.withExistingCharacter(
+internal fun BookCharacterFormValue.withExistingCharacter(
     existing: BookCharacter?,
     fillMissingOnly: Boolean,
 ): BookCharacterFormValue {
     if (existing == null) return this
     val previous = initialCharacterFormValue(existing, null)
+    val replaceFirstPrompt = !fillMissingOnly && previous.album?.images.isNullOrEmpty() && !imagePrompt.isNullOrBlank()
+    val draftAliases = if (fillMissingOnly) previous.aliases + aliases else aliases
     return copy(
         name = previous.name,
-        aliases = (previous.aliases + aliases + name)
+        aliases = (draftAliases + name)
             .filterNot { it.equals(previous.name, ignoreCase = true) }
             .distinctBy { it.lowercase() },
         gender = previous.gender.takeIf { fillMissingOnly && it != BookCharacter.Gender.UNKNOWN }
             ?: gender.takeUnless { it == BookCharacter.Gender.UNKNOWN } ?: previous.gender,
-        roleTag = previous.roleTag.takeIf { fillMissingOnly && it != BookCharacter.RoleTag.UNKNOWN }
-            ?: roleTag.takeUnless { it == BookCharacter.RoleTag.UNKNOWN } ?: previous.roleTag,
+        roleTag = previous.roleTag.takeIf { fillMissingOnly && BookCharacter.RoleTag.assigned(it) != null }
+            ?: BookCharacter.RoleTag.assigned(roleTag) ?: previous.roleTag,
         intro = if (fillMissingOnly) previous.intro ?: intro else intro ?: previous.intro,
         imagePrompt = if (fillMissingOnly) previous.imagePrompt ?: imagePrompt else imagePrompt ?: previous.imagePrompt,
         portraitUri = previous.portraitUri,
+        avatarUri = previous.avatarUri,
+        album = previous.album,
+        initialTitle = if (replaceFirstPrompt) initialTitle else previous.initialTitle ?: initialTitle,
+        initialDescription = if (replaceFirstPrompt) initialDescription else previous.initialDescription ?: initialDescription,
+        suggestedPortraitStyleId = suggestedPortraitStyleId ?: previous.suggestedPortraitStyleId,
     )
 }

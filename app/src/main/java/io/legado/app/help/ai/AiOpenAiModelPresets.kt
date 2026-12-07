@@ -6,6 +6,15 @@ private val textOnlyOpenAiModels = setOf("o3-mini", "o3-mini-2025-01-31")
 private val openAiResponsesToolModels = setOf(
     "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-luna", "gpt-6-sol",
 )
+
+/** The documented GPT-6 models expose web search and image generation on the public Responses API. */
+internal fun AiProviderSetting.supportsOpenAiHostedChatTools(
+    model: AiModel,
+    generation: AiModelGenerationRoute = resolveModelGenerationRoute(model),
+): Boolean = model.isTextChatModel() && model.id.lowercase() in openAiResponsesToolModels &&
+    generation.issue == null && generation.protocol == AiModelGenerationTestProtocol.RESPONSES &&
+    isOfficialOpenAiGenerationPath(generation.protocol, "/v1/responses")
+
 private val openAiModelsWithoutFunctionCalling = setOf(
     "chatgpt-4o-latest", "o3-deep-research", "o3-deep-research-2025-06-26",
     "o4-mini-deep-research", "o4-mini-deep-research-2025-06-26",
@@ -17,6 +26,9 @@ private val openAiSearchChatModels = setOf("gpt-5-search-api", "gpt-5-search-api
 
 internal fun isOpenAiChatCompletionsOnlyModel(modelId: String): Boolean =
     modelId.lowercase().let { it in openAiAudioChatModels || it in openAiSearchChatModels }
+
+private fun String.isOpenAiNonReasoningModel() =
+    this == "gpt-4.1" || startsWith("gpt-4.1-") || this == "gpt-4o" || startsWith("gpt-4o-") || this == "chatgpt-4o-latest"
 
 internal fun openAiSpecializedModelPreset(modelId: String): AiModelPreset? {
     val id = modelId.lowercase()
@@ -52,6 +64,7 @@ internal fun openAiSpecializedModelPreset(modelId: String): AiModelPreset? {
             inputModalities = listOf("text", "audio"), outputModalities = listOf("text", "audio"), type = AiModelType.CHAT,
         )
         id in openAiSearchChatModels -> AiModelPreset(toolCalling = false, type = AiModelType.CHAT)
+        id.isOpenAiNonReasoningModel() -> AiModelPreset(reasoning = false)
         else -> null
     }
 }
@@ -59,6 +72,7 @@ internal fun openAiSpecializedModelPreset(modelId: String): AiModelPreset? {
 internal fun documentedOpenAiModelPresets(): Map<String, AiModelPreset> = buildMap {
     for (id in documentedOpenAiModelIds()) {
         put(id, AiModelPreset(
+            reasoning = false.takeIf { id.isOpenAiNonReasoningModel() },
             inputModalities = if (id in textOnlyOpenAiModels) listOf("text") else listOf("text", "image"),
             outputModalities = listOf("text"),
             toolCalling = when (id) {

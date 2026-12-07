@@ -101,23 +101,11 @@ object AiConfig {
             appCtx.putPrefString(PreferKey.aiPurifyModelId, value.trim())
         }
 
-    var purifyReasoningLevel: AiReasoningLevel
-        get() = AiReasoningLevel.from(appCtx.getPrefString(PreferKey.aiPurifyReasoningLevel))
-        set(value) {
-            appCtx.putPrefString(PreferKey.aiPurifyReasoningLevel, value.prefValue)
-        }
-
     internal val characterCardProviderId: String
         get() = appCtx.getPrefString(PreferKey.aiCharacterCardProviderId).orEmpty()
 
     internal val characterCardModelId: String
         get() = appCtx.getPrefString(PreferKey.aiCharacterCardModelId).orEmpty()
-
-    internal var characterCardReasoningLevel: AiReasoningLevel
-        get() = AiReasoningLevel.from(appCtx.getPrefString(PreferKey.aiCharacterCardReasoningLevel))
-        set(value) {
-            appCtx.putPrefString(PreferKey.aiCharacterCardReasoningLevel, value.prefValue)
-        }
 
     internal var characterCardConcurrencyLimit: Int
         get() = appCtx.getPrefInt(
@@ -131,29 +119,19 @@ object AiConfig {
             )
         }
 
-    internal fun selectedCharacterCardModel(
-        providers: List<AiProviderSetting> = AiProviderStore.providers(),
-    ): AiCharacterCardModel? {
-        val provider = providers.firstOrNull { it.id == characterCardProviderId } ?: return null
-        val model = provider.characterCardModel(characterCardModelId) ?: return null
-        return AiCharacterCardModel(provider, model)
-    }
-
-    internal fun saveCharacterCardModel(providerId: String, modelId: String): Boolean {
-        if (AiProviderStore.provider(providerId)?.characterCardModel(modelId) == null) return false
-        appCtx.defaultSharedPreferences.edit {
-            putString(PreferKey.aiCharacterCardProviderId, providerId)
-            putString(PreferKey.aiCharacterCardModelId, modelId)
+    internal fun saveImageGenerationModel(
+        feature: AiBuiltinImageFeature?,
+        selection: AiModelSelection,
+    ): Boolean = synchronized(AiProviderStore) {
+        if (AiProviderStore.provider(selection.providerId)?.imageGenerationModel(selection.modelId) == null) {
+            return@synchronized false
         }
-        return true
-    }
-
-    internal fun clearCharacterCardModel() {
-        appCtx.defaultSharedPreferences.edit {
-            remove(PreferKey.aiCharacterCardProviderId)
-            remove(PreferKey.aiCharacterCardModelId)
-            remove(PreferKey.aiCharacterCardReasoningLevel)
+        if (feature == null) {
+            aiBuiltinImageModels.saveDefault(selection)
+        } else {
+            aiBuiltinImageModels.saveOverride(feature, selection)
         }
+        true
     }
 
     var readAloudStoryboardProviderId: String
@@ -166,14 +144,6 @@ object AiConfig {
         get() = appCtx.getPrefString(PreferKey.aiReadAloudStoryboardModelId).orEmpty()
         set(value) {
             appCtx.putPrefString(PreferKey.aiReadAloudStoryboardModelId, value.trim())
-        }
-
-    var readAloudStoryboardReasoningLevel: AiReasoningLevel
-        get() = AiReasoningLevel.from(
-            appCtx.getPrefString(PreferKey.aiReadAloudStoryboardReasoningLevel)
-        )
-        set(value) {
-            appCtx.putPrefString(PreferKey.aiReadAloudStoryboardReasoningLevel, value.prefValue)
         }
 
     var readAloudStoryboardPreloadCount: Int
@@ -203,7 +173,7 @@ object AiConfig {
     internal val hasAssistantModelSelection: Boolean
         get() = assistantProviderId.isNotBlank() && assistantModelId.isNotBlank()
 
-    internal fun assistantModelReasoning(provider: AiProviderSetting, model: AiModel): AiAssistantReasoning {
+    internal fun assistantModelReasoning(provider: AiProviderSetting, model: AiModel): AiReasoningSelection {
         val legacyEffortKey = if (provider.officialDeepSeekModelConfigEndpoint() != null) {
             PreferKey.aiAssistantDeepSeekReasoningEffort
         } else {
@@ -371,39 +341,23 @@ object AiConfig {
     }
 
     fun requirePurifyModel(): AiModelSelection {
-        val providerId = purifyProviderId
-        val modelId = purifyModelId
-        check(providerId.isNotBlank() && modelId.isNotBlank()) {
-            "请先在 AI 设置 > 模型设置 > 净化模型 中选择模型"
+        return checkNotNull(aiBuiltinModels.selection(AiBuiltinFeature.PURIFY)) {
+            "请先在 AI 设置 > 内置AI功能 中选择默认推理模型或净化模型"
         }
-        return AiModelSelection(providerId, modelId)
     }
 
     fun savePurifyModel(providerId: String, modelId: String) {
-        purifyProviderId = providerId
-        purifyModelId = modelId
-    }
-
-    internal fun clearPurifyModel() {
-        appCtx.defaultSharedPreferences.edit {
-            remove(PreferKey.aiPurifyProviderId)
-            remove(PreferKey.aiPurifyModelId)
-            remove(PreferKey.aiPurifyReasoningLevel)
-        }
+        saveBuiltinTextModel(AiBuiltinFeature.PURIFY, AiModelSelection(providerId, modelId)).requireModel()
     }
 
     fun requireReadAloudStoryboardModel(): AiModelSelection {
-        val providerId = readAloudStoryboardProviderId
-        val modelId = readAloudStoryboardModelId
-        check(providerId.isNotBlank() && modelId.isNotBlank()) {
-            "请先在 AI 设置 > AI听书 > 分镜模型 中选择模型"
+        return checkNotNull(aiBuiltinModels.selection(AiBuiltinFeature.READ_ALOUD)) {
+            "请先在 AI 设置 > 内置AI功能 中选择默认推理模型或听书分镜模型"
         }
-        return AiModelSelection(providerId, modelId)
     }
 
     fun saveReadAloudStoryboardModel(providerId: String, modelId: String) {
-        readAloudStoryboardProviderId = providerId
-        readAloudStoryboardModelId = modelId
+        saveBuiltinTextModel(AiBuiltinFeature.READ_ALOUD, AiModelSelection(providerId, modelId)).requireModel()
     }
 
     internal fun clearReadAloudStoryboardModel() {
@@ -463,33 +417,10 @@ object AiConfig {
         }
     }
 
-    fun purifyParagraphParams(
-        inputLength: Int,
-        supportsReasoning: Boolean
-    ): AiTextParams {
-        return purifyTextParams(
-            supportsReasoning = supportsReasoning
-        )
-    }
-
-    fun purifyChapterRuleParams(
-        sourceLength: Int,
-        paragraphCount: Int,
-        supportsReasoning: Boolean
-    ): AiTextParams {
-        return purifyTextParams(
-            supportsReasoning = supportsReasoning
-        )
-    }
-
     fun readAloudStoryboardParams(
         targetUnitCount: Int,
-        supportsReasoning: Boolean,
         largeUnitOutput: Boolean = true
     ): AiTextParams {
-        val level = readAloudStoryboardReasoningLevel
-            .takeIf { supportsReasoning }
-            ?: AiReasoningLevel.OFF
         return AiTextParams(
             temperature = 0f,
             maxTokens = when {
@@ -497,21 +428,7 @@ object AiConfig {
                 targetUnitCount > 40 -> 16_384
                 else -> 8_192
             },
-            enableThinking = level != AiReasoningLevel.OFF && level != AiReasoningLevel.AUTO,
-            disableThinking = level == AiReasoningLevel.OFF,
-            reasoningEffort = level.reasoningEffort,
             jsonResponse = true
-        )
-    }
-
-    private fun purifyTextParams(supportsReasoning: Boolean): AiTextParams {
-        val level = purifyReasoningLevel.takeIf { supportsReasoning } ?: AiReasoningLevel.OFF
-        return AiTextParams(
-            temperature = 0f,
-            enableThinking = level != AiReasoningLevel.OFF && level != AiReasoningLevel.AUTO,
-            disableThinking = level == AiReasoningLevel.OFF,
-            reasoningEffort = level.reasoningEffort,
-            networkLogSource = "AI净化"
         )
     }
 

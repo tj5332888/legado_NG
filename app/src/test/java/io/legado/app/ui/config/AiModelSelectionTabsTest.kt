@@ -94,9 +94,9 @@ class AiModelSelectionTabsTest {
         }
         val items = provider.toModelSelectionProviderUiModel(models).models.associateBy { it.id }
 
-        assertEquals("0.00×", items.getValue("hy4flash-free").creditMultiplierLabel)
-        assertEquals("0.03×", items.getValue("hy4flash").creditMultiplierLabel)
-        assertEquals(listOf(960_000, 960_000), items.values.map { it.contextWindow })
+        assertEquals("0.00×", items.getValue("hy4flash-free").tags.creditMultiplierLabel)
+        assertEquals("0.03×", items.getValue("hy4flash").tags.creditMultiplierLabel)
+        assertEquals(listOf("960K", "960K"), items.values.map { it.tags.contextWindowLabel })
     }
 
     @Test
@@ -115,9 +115,9 @@ class AiModelSelectionTabsTest {
                 ),
             ).models
 
-            assertEquals(provider.id, 128_000, items[0].contextWindow)
-            assertNull(provider.id, items[0].creditMultiplierLabel)
-            assertNull(provider.id, items[1].contextWindow)
+            assertEquals(provider.id, "128K", items[0].tags.contextWindowLabel)
+            assertNull(provider.id, items[0].tags.creditMultiplierLabel)
+            assertNull(provider.id, items[1].tags.contextWindowLabel)
         }
     }
 
@@ -159,9 +159,38 @@ class AiModelSelectionTabsTest {
         assertNull(target.position(ordered.filterModels("Alpha")))
     }
 
+    @Test
+    fun builtinDefaultStaysFirstUnlessAProviderIsSelectedIndividually() {
+        val sharedModel = providers[1].models.last()
+        val defaultTab = provider(BUILTIN_DEFAULT_MODEL_TAB_ID, "Default model", sharedModel)
+        val inherited = AiModelSelectionSheetState(
+            title = "Model", emptyText = null, providers = listOf(defaultTab) + providers,
+            selectedProviderId = defaultTab.id, selectedModelId = sharedModel.id,
+        )
+        val inheritedTarget = inherited.selectedTarget()
+        val inheritedOrder = inherited.providers.prioritizeDrawerGroup {
+            it.id == inherited.openingProviderId(inheritedTarget)
+        }
+        assertEquals(listOf(defaultTab.id, "first", "second"), inheritedOrder.map { it.id })
+        assertEquals(AiModelSelectionPosition("provider:${defaultTab.id}", 0), inheritedTarget?.position(inheritedOrder))
+        assertEquals(sharedModel, inheritedOrder.first().models.single())
+
+        val overridden = inherited.copy(selectedProviderId = "second")
+        val customTarget = overridden.selectedTarget()
+        val overriddenOrder = overridden.providers.prioritizeDrawerGroup {
+            it.id == overridden.openingProviderId(customTarget)
+        }
+        assertEquals(listOf("second", defaultTab.id, "first"), overriddenOrder.map { it.id })
+        assertEquals(AiModelSelectionPosition("provider:second", 1), customTarget?.position(overriddenOrder))
+
+        val missingModel = overridden.copy(selectedModelId = "no-longer-in-the-catalog")
+        assertNull(missingModel.selectedTarget())
+        assertEquals("second", missingModel.openingProviderId(null))
+    }
+
     private fun provider(id: String, name: String, vararg models: AiModelSelectionItemUiModel) =
         AiModelSelectionProviderUiModel(id, name, R.drawable.ic_cfg_web, models.toList())
 
     private fun model(id: String, name: String, vararg aliases: String) =
-        AiModelSelectionItemUiModel(id, name, aliases.toList(), R.drawable.ic_cfg_web, emptyList())
+        AiModelSelectionItemUiModel(id, name, aliases.toList(), R.drawable.ic_cfg_web, AiModelTagsUiModel())
 }

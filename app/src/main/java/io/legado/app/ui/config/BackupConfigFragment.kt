@@ -42,6 +42,7 @@ import io.legado.app.utils.checkWrite
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.putPrefBoolean
+import io.legado.app.utils.putPrefInt
 import io.legado.app.utils.putPrefString
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.showHelp
@@ -131,6 +132,7 @@ class BackupConfigFragment : BaseFragment(R.layout.fragment_backup_config),
                         onWebDavPasswordClick = ::showWebDavPasswordDialog,
                         onWebDavDirClick = ::showWebDavDirDialog,
                         onWebDavDeviceNameClick = ::showWebDavDeviceNameDialog,
+                        onWebDavBackupKeepCountClick = ::showWebDavBackupKeepCountDialog,
                         onSyncBookProgressChange = {
                             requireContext().putPrefBoolean(PreferKey.syncBookProgress, it)
                         },
@@ -231,6 +233,7 @@ class BackupConfigFragment : BaseFragment(R.layout.fragment_backup_config),
             },
             webDavDirSummary = AppConfig.webDavDir ?: "legado",
             webDavDeviceNameSummary = AppConfig.webDavDeviceName.orEmpty(),
+            webDavBackupKeepCountSummary = AppConfig.webDavBackupKeepCount.toString(),
             syncBookProgress = AppConfig.syncBookProgress,
             syncBookProgressPlus = AppConfig.syncBookProgressPlus,
             backupPathSummary = getPrefString(PreferKey.backupPath),
@@ -280,6 +283,18 @@ class BackupConfigFragment : BaseFragment(R.layout.fragment_backup_config),
             initialValue = AppConfig.webDavDeviceName.orEmpty(),
             placeholder = getString(R.string.webdav_device_name),
         ) { requireContext().putPrefString(PreferKey.webDavDeviceName, it) }
+    }
+
+    private fun showWebDavBackupKeepCountDialog() {
+        showTextInputDialog(
+            title = getString(R.string.webdav_backup_keep_count_t),
+            initialValue = AppConfig.webDavBackupKeepCount.toString(),
+            placeholder = "0",
+            keyboardType = KeyboardType.Number,
+        ) { value ->
+            val parsed = value.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
+            requireContext().putPrefInt(PreferKey.webDavBackupKeepCount, parsed)
+        }
     }
 
     private fun showLocalPasswordDialog() {

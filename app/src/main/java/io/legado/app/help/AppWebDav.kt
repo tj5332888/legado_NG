@@ -39,6 +39,23 @@ import java.io.File
  */
 object AppWebDav {
     private const val defaultWebDavUrl = "https://dav.jianguoyun.com/dav/"
+
+    /** 备份清理判定的最小信息；抽出来便于脱离网络做单元测试。 */
+    data class BackupEntry(val name: String, val lastModify: Long)
+
+    /**
+     * 上传成功后，按修改时间保留最新的 keepCount 个，返回应删除的其余旧备份。
+     * keepCount <= 0 表示不清理，永远不动用户已有备份。
+     */
+    internal fun backupsToDelete(
+        backups: List<BackupEntry>,
+        keepCount: Int,
+    ): List<BackupEntry> {
+        if (keepCount <= 0 || backups.size <= keepCount) return emptyList()
+        return backups
+            .sortedByDescending { it.lastModify }   // 最新的排前面
+            .drop(keepCount)                          // 保留最新 keepCount 个，其余为待删
+    }
     private val bookProgressUrl get() = "${rootWebDavUrl}bookProgress/"
     private val exportsWebDavUrl get() = "${rootWebDavUrl}books/"
     private val bgWebDavUrl get() = "${rootWebDavUrl}background/"
@@ -165,9 +182,31 @@ object AppWebDav {
     @Throws(Exception::class)
     suspend fun backUpWebDav(fileName: String) {
         if (!NetworkUtils.isAvailable()) return
-        authorization?.let {
+        authorization?.let { auth ->
             val putUrl = "$rootWebDavUrl$fileName"
-            WebDav(putUrl, it).upload(Backup.zipFilePath)
+            WebDav(putUrl, auth).upload(Backup.zipFilePath)
+            // 上传成功后再清理旧备份；清理失败不影响本次备份结果。
+            // 显式排除本次文件名，避免服务器时间异常时误删刚传的这份。
+            runCatching { cleanOldBackups(auth, fileName) }.onFailure { e ->
+                currentCoroutineContext().ensureActive()
+                AppLog.put("清理 WebDAV 旧备份失败\n${e.localizedMessage}", e)
+            }
+        }
+    }
+
+    /** 按 AppConfig.webDavBackupKeepCount 删除多余的旧备份；永不删除本次刚上传的 justUploaded。 */
+    private suspend fun cleanOldBackups(auth: Authorization, justUploaded: String) {
+        val keepCount = AppConfig.webDavBackupKeepCount
+        if (keepCount <= 0) return
+        val entries = WebDav(rootWebDavUrl, auth).listFiles()
+            .filter {
+                it.displayName.startsWith("backup")
+                        && !it.isDir
+                        && it.displayName != justUploaded
+            }
+            .map { BackupEntry(it.displayName, it.lastModify) }
+        backupsToDelete(entries, keepCount).forEach { old ->
+            WebDav("$rootWebDavUrl${old.name}", auth).delete()
         }
     }
 

@@ -39,6 +39,7 @@ internal data class BackupConfigScreenState(
     val webDavPasswordSummary: String = "",
     val webDavDirSummary: String = "legado",
     val webDavDeviceNameSummary: String = "",
+    val webDavBackupKeepCountSummary: String = "0",
     val syncBookProgress: Boolean = true,
     val syncBookProgressPlus: Boolean = false,
     val backupPathSummary: String? = null,
@@ -56,6 +57,7 @@ internal fun BackupConfigScreen(
     onWebDavPasswordClick: () -> Unit,
     onWebDavDirClick: () -> Unit,
     onWebDavDeviceNameClick: () -> Unit,
+    onWebDavBackupKeepCountClick: () -> Unit,
     onSyncBookProgressChange: (Boolean) -> Unit,
     onSyncBookProgressPlusChange: (Boolean) -> Unit,
     onLocalPasswordClick: () -> Unit,
@@ -113,6 +115,12 @@ internal fun BackupConfigScreen(
                     title = stringResource(R.string.webdav_device_name),
                     summary = state.webDavDeviceNameSummary,
                     onClick = onWebDavDeviceNameClick,
+                )
+                NgCompactSettingsDivider()
+                NgCompactSettingsItem(
+                    title = stringResource(R.string.webdav_backup_keep_count_t),
+                    summary = state.webDavBackupKeepCountSummary,
+                    onClick = onWebDavBackupKeepCountClick,
                 )
                 NgCompactSettingsDivider()
                 NgCompactSettingsItem(

@@ -955,6 +955,10 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
 
     val webDavDeviceName get() = appCtx.getPrefString(PreferKey.webDavDeviceName, Build.MODEL)
 
+    /** WebDAV 备份保留数量，0 表示不清理旧备份 */
+    val webDavBackupKeepCount: Int
+        get() = appCtx.getPrefInt(PreferKey.webDavBackupKeepCount, 0).coerceAtLeast(0)
+
     val recordHeapDump get() = appCtx.getPrefBoolean(PreferKey.recordHeapDump, false)
 
     val loadCoverOnlyWifi get() = appCtx.getPrefBoolean(PreferKey.loadCoverOnlyWifi, false)

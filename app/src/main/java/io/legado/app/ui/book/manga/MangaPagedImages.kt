@@ -85,7 +85,9 @@ internal fun MangaPagedImages(ui: MangaReaderState, onPage: (BaseMangaPage) -> U
     val targetLayer = rememberGraphicsLayer()
     val currentRecord = remember { RecordedMangaPage() }
     val targetRecord = remember { RecordedMangaPage() }
-    val preloader = remember(context, ui.bookUrl, ui.sourceOrigin) { MangaImagePreloader(context) }
+    val preloader = remember(context, ui.bookUrl, ui.sourceOrigin) {
+        MangaImagePreloader(context, ui.bookUrl, ui.sourceOrigin)
+    }
     DisposableEffect(preloader) { onDispose { preloader.clear() } }
     val background = colorResource(R.color.book_ant_10)
 
@@ -116,11 +118,12 @@ internal fun MangaPagedImages(ui: MangaReaderState, onPage: (BaseMangaPage) -> U
                 page?.let(latestPage)
             }
         }
-        LaunchedEffect(ui.active, ui.pages, ui.preload) {
-            if (!ui.active) { preloader.clear(); return@LaunchedEffect }
-            var previous = position
-            snapshotFlow { position }.collect { index ->
-                preloader.update(ui.pages, index, ui.preload, index >= previous)
+        LaunchedEffect(ui.active, ui.pages, ui.preload, ui.loading) {
+            if (!ui.active || ui.loading) { preloader.clear(); return@LaunchedEffect }
+            var previous: Int? = null
+            snapshotFlow { position.takeIf { appliedJump == ui.jumpRevision } }.collect { index ->
+                if (index == null) return@collect
+                preloader.update(ui.pages, index, ui.preload, previous)
                 previous = index
             }
         }
@@ -348,7 +351,8 @@ private fun MangaPagedSurface(ui: MangaReaderState, index: Int, height: androidx
     val page = ui.pages.getOrNull(index)
     if (page is MangaPage) MangaImage(page, ui, height, modifier, paged = true)
     else Box(modifier.background(colorResource(R.color.book_ant_10)), Alignment.Center) {
-        if (page is ReaderLoading) Text(page.mMessage.orEmpty(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        if (page is ReaderLoading) Text(page.mMessage.orEmpty(), color = Color.White, fontWeight = FontWeight.Normal,
+            fontSize = 14.sp, lineHeight = 20.sp)
         else Row(Modifier.clickable(enabled = ui.tailRetry, onClick = onRetryTail), verticalAlignment = Alignment.CenterVertically) {
             if (ui.tailLoading) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
             Text(ui.tailMessage, Modifier.padding(8.dp), color = Color.White, fontSize = 14.sp)

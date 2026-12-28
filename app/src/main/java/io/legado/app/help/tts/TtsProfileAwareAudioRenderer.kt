@@ -77,7 +77,7 @@ internal class TtsProfilePlaybackController(
     private var activeParams = TtsEffectivePlaybackParams(1f, 1f, 1f)
 
     fun register(profile: TtsPlaybackProfile, params: TtsVoicePlaybackParams) {
-        voiceParams[profile] = params.normalized()
+        voiceParams[profile.copy(sourceLufs = null)] = params.normalized()
     }
 
     @Synchronized
@@ -102,8 +102,8 @@ internal class TtsProfilePlaybackController(
         processorChain.setVoiceVolumeGain(gain)
     }
 
-    fun queueVolumeGain(gain: Float) {
-        processorChain.queueVoiceVolumeGain(gain)
+    fun queueOutputParams(params: TtsEffectivePlaybackParams) {
+        processorChain.queueOutputParams(params)
     }
 
     fun currentParams(): TtsEffectivePlaybackParams = activeParams
@@ -111,7 +111,9 @@ internal class TtsProfilePlaybackController(
     private fun resolveActiveParams(): TtsEffectivePlaybackParams {
         return TtsPlaybackAdjustmentPolicy.resolve(
             baseRate = baseRate,
-            voiceParams = activeProfile?.let(voiceParams::get) ?: TtsVoicePlaybackParams(),
+            voiceParams = activeProfile?.copy(sourceLufs = null)?.let(voiceParams::get) ?: TtsVoicePlaybackParams(),
+            isThought = activeProfile?.isThought == true,
+            sourceLufs = activeProfile?.sourceLufs,
         ).also { activeParams = it }
     }
 }
@@ -185,7 +187,7 @@ internal class TtsProfileAwareAudioRenderer(
 
     private fun applyActivation(activation: TtsPlaybackProfileActivation) {
         val params = controller.activate(activation.profile)
-        applyEffectiveParams(params)
+        applyEffectiveParams(params, streamChanged = true)
     }
 
     private fun playbackStreamProfile(mediaPeriodId: MediaPeriodId): TtsPlaybackStreamProfile {
@@ -201,12 +203,12 @@ internal class TtsProfileAwareAudioRenderer(
         return TtsPlaybackStreamProfile(mediaPeriodId.periodUid, profile)
     }
 
-    private fun applyEffectiveParams(params: TtsEffectivePlaybackParams) {
-        controller.queueVolumeGain(params.volumeGain)
-        if (lastEffectiveParams == params) return
+    private fun applyEffectiveParams(params: TtsEffectivePlaybackParams, streamChanged: Boolean = false) {
+        controller.queueOutputParams(params)
+        // Drain Sonic with the old gain/effect first. Even two identical thought profiles
+        // need a boundary so that the first item's reverb cannot carry into the second.
+        if (lastEffectiveParams == params && !(streamChanged && params.isThought)) return
         lastEffectiveParams = params
-        // Even when speed and pitch are unchanged, a gain-only profile change must pass through
-        // AudioSink's drain checkpoint so the old Sonic tail keeps the old voice gain.
         super.setPlaybackParameters(params.playbackParameters)
     }
 

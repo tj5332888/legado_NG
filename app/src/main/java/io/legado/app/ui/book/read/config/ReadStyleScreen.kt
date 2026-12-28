@@ -52,13 +52,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image as OutlinedImage
 import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.R
 import io.legado.app.data.entities.Book
+import io.legado.app.help.config.FullLineUnderlineStyle
 import io.legado.app.help.config.NgDrawerAppearanceConfig
 import io.legado.app.help.config.EffectiveReadFloatingColor
 import io.legado.app.help.config.ReadAppearanceMode
@@ -107,16 +104,18 @@ import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.font.SYSTEM_DEFAULT_FONT
 import io.legado.app.ui.book.read.ReadDrawerStyle
 import io.legado.app.ui.book.read.readFloatingGlassStyle
+import io.legado.app.ui.design.components.compose.NgCheckbox
+import io.legado.app.ui.design.components.compose.NgContentTypography
 import io.legado.app.ui.design.components.compose.NgGlassSurface
 import io.legado.app.ui.design.components.compose.NgDrawerDragHandle
 import io.legado.app.ui.design.components.compose.NgDrawerDragHandleVariant
-import io.legado.app.ui.design.components.compose.NgLongDrawerHeader
 import io.legado.app.ui.design.components.compose.NgFormGroup
 import io.legado.app.ui.design.components.compose.NgFormPanel
 import io.legado.app.ui.design.components.compose.NgFormPanelVariant
 import io.legado.app.ui.design.components.compose.NgFormGroupDivider
 import io.legado.app.ui.design.components.compose.NgMaterialRole
 import io.legado.app.ui.design.components.compose.ngDrawerContentCardColor
+import io.legado.app.ui.design.components.compose.NgSegmentedChoiceRow
 import io.legado.app.ui.design.components.compose.NgSlider
 import io.legado.app.ui.design.components.compose.NgSliderStepButton
 import io.legado.app.ui.design.components.compose.NgSliderVariant
@@ -172,7 +171,6 @@ internal enum class ReadStylePage {
     FLOATING_COLOR,
     FLOATING_TOOLBAR,
     FLOATING_SIDE_TOOLBAR,
-    PRESET_MANAGE,
     EDIT,
     EDIT_TEXT_COLOR,
     EDIT_BACKGROUND_COLOR,
@@ -192,9 +190,16 @@ internal enum class HighlightSelectionMode { NONE, MULTI }
 
 internal enum class HighlightBatchAction { EXPORT, DELETE }
 
+internal val FullLineUnderlineStyle.labelRes: Int
+    get() = when (this) {
+        FullLineUnderlineStyle.SOLID -> R.string.read_style_underline_solid
+        FullLineUnderlineStyle.DASHED -> R.string.read_style_underline_dashed
+        FullLineUnderlineStyle.WAVY -> R.string.highlight_rule_underline_wavy
+    }
+
 internal data class FullLineUnderlineUiState(
     val enabled: Boolean,
-    val dashed: Boolean,
+    val style: FullLineUnderlineStyle,
     val color: Int,
     val width: Int,
     val offset: Int,
@@ -335,7 +340,7 @@ internal data class ReadStyleActions(
     val onFloatingColorStyleChanged: (ReadFloatingColorStyle) -> Unit,
     val onFloatingAppearanceChangeFinished: () -> Unit,
     val onFullLineUnderlineEnabledChanged: (Boolean) -> Unit,
-    val onFullLineUnderlineDashedChanged: (Boolean) -> Unit,
+    val onFullLineUnderlineStyleChanged: (FullLineUnderlineStyle) -> Unit,
     val onFullLineUnderlineColorChanged: (Int) -> Unit,
     val onFullLineUnderlineWidthChanged: (Int) -> Unit,
     val onFullLineUnderlineOffsetChanged: (Int) -> Unit,
@@ -449,7 +454,6 @@ internal fun ReadStyleScreen(
             )
         } else {
             when (page) {
-                ReadStylePage.PRESET_MANAGE -> PresetManagementPage(state, contentColor, actions)
                 ReadStylePage.FLOATING -> FloatingSettingsPage(state, contentColor, actions)
                 ReadStylePage.FLOATING_SIDE_TOOLBAR -> ReadStylePageWithDragHandle {
                     ReadFloatingToolOrderPage(
@@ -805,32 +809,17 @@ internal fun ReadStyleModeSelector(
         ReadStyleModeSelectorVariant.DEFAULT -> Color(NgTheme.colors.primaryContainer)
         ReadStyleModeSelectorVariant.PRIMARY_SELECTION -> Color(NgTheme.colors.primary)
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().height(42.dp)
-            .clip(RoundedCornerShape(12.dp)).background(ngDrawerContentCardColor()).padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        labels.forEachIndexed { index, label ->
-            val selected = selectedIndex == index
-            Box(
-                modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(9.dp))
-                    .background(if (selected) selectedContainerColor else Color.Transparent)
-                    .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) { onSelected(index) },
-                contentAlignment = Alignment.Center,
-            ) {
-                val labelColor = if (selected) selectionColor else contentColor
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    icons.getOrNull(index)?.let { icon ->
-                        Icon(painterResource(icon), null, Modifier.size(18.dp), tint = labelColor)
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    Text(label, color = labelColor,
-                        fontSize = 13.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
+    NgSegmentedChoiceRow(
+        labels = labels,
+        selectedIndex = selectedIndex,
+        containerColor = ngDrawerContentCardColor(),
+        contentColor = contentColor,
+        selectedContainerColor = selectedContainerColor,
+        selectedContentColor = selectionColor,
+        enabled = enabled,
+        icons = icons,
+        onSelected = onSelected,
+    )
 }
 
 @Composable
@@ -1135,7 +1124,7 @@ private fun TitleColorChoice(
             .semantics(mergeDescendants = true) { contentDescription = description },
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = contentColor.copy(alpha = 0.65f), fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1)
+        Text(label, color = contentColor.copy(alpha = 0.65f), style = NgContentTypography.smallSummary, maxLines = 1)
         Spacer(Modifier.width(2.dp))
         Box(
             Modifier.size(18.dp).clip(CircleShape).background(Color(color))
@@ -1271,69 +1260,6 @@ private fun PresetMetadataPage(state: ReadStyleUiState, contentColor: Color, acc
         NgFormGroup("预设信息", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Box(Modifier.padding(horizontal = 14.dp)) {
                 EditorNameRow(state.selectedPresetName, contentColor, accentColor, actions.onPresetNameChanged)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PresetManagementPage(state: ReadStyleUiState, contentColor: Color, actions: ReadStyleActions) {
-    var moreExpanded by remember { mutableStateOf(false) }
-    val height = LocalConfiguration.current.screenHeightDp.dp * 0.72f
-    Column(Modifier.fillMaxWidth().heightIn(max = height).padding(bottom = 10.dp)) {
-        NgDrawerDragHandle(variant = NgDrawerDragHandleVariant.COMPACT)
-        ReadStyleSubpageHeader("预设管理", contentColor, actions.onBack) {
-            Text("新建", Modifier.clickable(onClick = actions.onCreatePreset).padding(horizontal = 7.dp, vertical = 12.dp), color = contentColor, fontSize = 13.sp)
-            Text("导入", Modifier.clickable(onClick = actions.onImportPreset).padding(horizontal = 7.dp, vertical = 12.dp), color = contentColor, fontSize = 13.sp)
-            Box {
-                Text("更多", Modifier.clickable { moreExpanded = true }.padding(horizontal = 7.dp, vertical = 12.dp), color = contentColor, fontSize = 13.sp)
-                DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
-                    DropdownMenuItem(text = { Text("恢复当前预设") }, enabled = state.canRestoreCurrentDefault,
-                        onClick = { moreExpanded = false; actions.onRestoreCurrentPreset() })
-                    if (!state.onlyThisBook) DropdownMenuItem(text = { Text("清空并恢复预设") },
-                        onClick = { moreExpanded = false; actions.onRestoreAllPresets() })
-                }
-            }
-        }
-        Text("我的预设", Modifier.padding(start = 26.dp, top = 8.dp, bottom = 6.dp), color = Color(NgTheme.colors.primary), fontSize = 14.sp)
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).padding(horizontal = 16.dp),
-        ) {
-            itemsIndexed(state.presets, key = { _, item -> item.stableId }) { index, item ->
-                val shape = RoundedCornerShape(
-                    topStart = if (index == 0) 12.dp else 0.dp,
-                    topEnd = if (index == 0) 12.dp else 0.dp,
-                    bottomStart = if (index == state.presets.lastIndex) 12.dp else 0.dp,
-                    bottomEnd = if (index == state.presets.lastIndex) 12.dp else 0.dp,
-                )
-                Column(Modifier.fillMaxWidth().clip(shape).background(ngDrawerContentCardColor())) {
-                    Row(
-                        Modifier.fillMaxWidth().height(56.dp).clickable { actions.onSelectPreset(item.index) }.padding(start = 12.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(width = 52.dp, height = 38.dp).clip(RoundedCornerShape(6.dp))
-                            .background(Color(item.textColor).copy(alpha = 0.12f))) {
-                            item.background?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                        }
-                        Text(item.name, Modifier.weight(1f).padding(start = 12.dp), color = contentColor, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (item.index == state.selectedPresetIndex) Text("使用中", color = Color(NgTheme.colors.primary), fontSize = 12.sp)
-                        if (!state.onlyThisBook || item.index == -1) {
-                            var menu by remember(item.name, item.index) { mutableStateOf(false) }
-                            Box {
-                                Text("⋯", Modifier.clickable { menu = true }.padding(horizontal = 12.dp, vertical = 8.dp), color = contentColor, fontSize = 20.sp)
-                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                    DropdownMenuItem(text = { Text("编辑") }, onClick = { menu = false; actions.onEditPresetAt(item.index) })
-                                    if (!state.onlyThisBook) DropdownMenuItem(text = { Text("复制") },
-                                        onClick = { menu = false; actions.onCopyPresetAt(item.index) })
-                                    DropdownMenuItem(text = { Text("导出") }, onClick = { menu = false; actions.onExportPresetAt(item.index) })
-                                    DropdownMenuItem(text = { Text(if (item.index == -1) "跟随全局" else "删除") },
-                                        onClick = { menu = false; actions.onDeletePresetAt(item.index) })
-                                }
-                            }
-                        }
-                    }
-                    if (index != state.presets.lastIndex) NgFormGroupDivider()
-                }
             }
         }
     }
@@ -1487,8 +1413,8 @@ internal fun HighlightAssociationPage(
             Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(presetName, Modifier.weight(1f), color = accentColor, fontSize = 14.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(presetName, Modifier.weight(1f), color = accentColor, fontSize = 14.sp, lineHeight = 18.sp,
+                fontWeight = NgContentTypography.nameWeight, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.read_highlight_linked_count, overview.linkedRuleIds.size),
                 color = contentColor.copy(alpha = 0.62f), fontSize = 12.sp)
@@ -1517,8 +1443,7 @@ internal fun HighlightAssociationPage(
                         ) {
                             Text(rule.name.ifBlank { rule.pattern }, Modifier.weight(1f),
                                 color = contentColor, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Checkbox(checked = checked, onCheckedChange = null, colors = CheckboxDefaults.colors(
-                                checkedColor = accentColor, uncheckedColor = contentColor.copy(alpha = 0.65f)))
+                            NgCheckbox(checked = checked, onCheckedChange = null)
                         }
                         if (index != rules.lastIndex) NgFormGroupDivider()
                     }
@@ -1695,11 +1620,16 @@ private fun PresetMenuCard(
         ReadChoicePopup(
             expanded = expanded,
             options = buildList {
-                if (editable) add(ReadMoreConfigOption("rename", "重命名"))
-                if (!state.onlyThisBook) add(ReadMoreConfigOption("copy", "复制"))
-                add(ReadMoreConfigOption("export", "导出"))
-                if (item.canRestoreDefault) add(ReadMoreConfigOption("restore", "恢复默认"))
-                if (editable) add(ReadMoreConfigOption("delete", if (item.index == -1) "跟随全局" else "删除"))
+                if (editable) add(ReadMoreConfigOption("rename", "重命名", R.drawable.ic_menu_tabler_edit))
+                if (!state.onlyThisBook) add(ReadMoreConfigOption("copy", "复制", R.drawable.ic_menu_tabler_copy))
+                add(ReadMoreConfigOption("export", "导出", R.drawable.ic_menu_tabler_file_export))
+                if (item.canRestoreDefault) add(ReadMoreConfigOption("restore", "恢复默认", R.drawable.ic_menu_tabler_restore))
+                if (editable) add(
+                    ReadMoreConfigOption(
+                        "delete", if (item.index == -1) "跟随全局" else "删除",
+                        if (item.index == -1) R.drawable.ic_menu_tabler_restore else R.drawable.ic_book_info_delete,
+                    )
+                )
             },
             selectedValue = null,
             onDismissRequest = { expanded = false },
@@ -1715,7 +1645,6 @@ private fun PresetMenuCard(
             preferPopupBelow = false,
             scrollable = true,
             variant = ReadChoicePopupVariant.ADAPTIVE,
-            menuWidth = 120.dp * LocalDensity.current.fontScale.coerceAtLeast(1f),
             centerOnAnchor = true,
         )
     }
@@ -1984,11 +1913,7 @@ private fun EditorPage(
                 EditorNavigationRow(
                     title = stringResource(R.string.read_style_full_underline),
                     summary = if (state.fullLineUnderline.enabled) {
-                        if (state.fullLineUnderline.dashed) {
-                            stringResource(R.string.read_style_underline_dashed)
-                        } else {
-                            stringResource(R.string.read_style_underline_solid)
-                        }
+                        stringResource(state.fullLineUnderline.style.labelRes)
                     } else {
                         stringResource(R.string.close)
                     },
@@ -2141,7 +2066,7 @@ private fun EditorHeader(
             modifier = Modifier.padding(start = 2.dp).weight(1f),
             color = contentColor,
             fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
         )
         Box(Modifier.size(width = if (allowEInk) 186.dp else 140.dp, height = 42.dp)) {
             ReadStyleModeSelector(
@@ -2289,7 +2214,7 @@ private fun EditorSectionLabel(label: String, accentColor: Color) {
         modifier = Modifier.padding(top = 12.dp, bottom = 9.dp),
         color = accentColor,
         fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.Medium,
     )
 }
 

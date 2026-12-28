@@ -53,7 +53,6 @@ import io.legado.app.help.config.NgThemeNavigationIcons
 import io.legado.app.help.config.NgThemeRuntimeAssets
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.storage.Backup
-import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.about.CrashLogsDialog
@@ -66,6 +65,7 @@ import io.legado.app.ui.config.AiChatActivity
 import io.legado.app.ui.config.aiChatSessions
 import io.legado.app.ui.config.petWorkActivity
 import io.legado.app.ui.config.showAiChatTaskPicker
+import io.legado.app.ui.design.components.compose.showNgMessageDialog
 import io.legado.app.ui.design.components.view.NgFloatingTabItem
 import io.legado.app.ui.design.components.view.NgFloatingTabBarVariant
 import io.legado.app.ui.main.bookshelf.BaseBookshelfFragment
@@ -569,7 +569,11 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         val backgroundSource = root.rootView.findViewById<View>(
             R.id.ng_liquid_glass_backdrop_source,
         )
-        floatingBottomNavigation.setLiquidBackdropSource(pageView ?: backgroundSource)
+        // Observe page changes outside the floating bar, but still sample only the selected page.
+        floatingBottomNavigation.setLiquidBackdropSource(
+            pageView ?: backgroundSource,
+            revisionHost = mainPageBackdropHost.takeIf { pageView != null },
+        )
     }
 
     private fun openAiChat(sessionId: String? = null, startNew: Boolean = false) {
@@ -578,6 +582,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         binding.aiChatPet.visibility = View.GONE
         startActivity<AiChatActivity> {
             if (sessionId != null) putExtra(AiChatActivity.EXTRA_TASK_SESSION_ID, sessionId)
+            else putExtra(AiChatActivity.EXTRA_LAUNCHER_GREETING, true)
             if (startNew) putExtra(AiChatActivity.EXTRA_START_NEW_CHAT, true)
         }
     }
@@ -616,16 +621,21 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             return@sc
         }
         val privacyPolicy = String(assets.open("privacyPolicy.md").readBytes())
-        alert(getString(R.string.privacy_policy), privacyPolicy) {
-            positiveButton(R.string.agree) {
+        showNgMessageDialog(
+            title = getString(R.string.privacy_policy),
+            message = privacyPolicy,
+            centered = false,
+            confirmText = getString(R.string.agree),
+            onConfirm = {
                 LocalConfig.privacyPolicyOk = true
                 block.resume(true)
-            }
-            negativeButton(R.string.refuse) {
+            },
+            cancelText = getString(R.string.refuse),
+            onCancel = {
                 finish()
                 block.resume(false)
-            }
-        }
+            },
+        )
     }
 
     /**
@@ -666,12 +676,13 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             return
         }
         LocalConfig.appCrash = false
-        alert(getString(R.string.draw), "检测到阅读发生了崩溃，是否打开崩溃日志以便报告问题？") {
-            yesButton {
-                showDialogFragment<CrashLogsDialog>()
-            }
-            noButton()
-        }
+        showNgMessageDialog(
+            title = getString(R.string.draw),
+            message = "检测到阅读发生了崩溃，是否打开崩溃日志以便报告问题？",
+            confirmText = getString(R.string.yes),
+            onConfirm = { showDialogFragment<CrashLogsDialog>() },
+            cancelText = getString(R.string.no),
+        )
     }
 
     /**
@@ -686,12 +697,12 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
                 withContext(IO) { AppWebDav.lastBackUp().getOrNull() } ?: return@launch
             if (lastBackupFile.lastModify - LocalConfig.lastBackup > DateUtils.MINUTE_IN_MILLIS) {
                 LocalConfig.lastBackup = lastBackupFile.lastModify
-                alert(R.string.restore, R.string.webdav_after_local_restore_confirm) {
-                    cancelButton()
-                    okButton {
-                        viewModel.restoreWebDav(lastBackupFile.displayName)
-                    }
-                }
+                showNgMessageDialog(
+                    title = getString(R.string.restore),
+                    message = getString(R.string.webdav_after_local_restore_confirm),
+                    cancelText = getString(android.R.string.cancel),
+                    onConfirm = { viewModel.restoreWebDav(lastBackupFile.displayName) },
+                )
             }
         }
     }
@@ -731,7 +742,11 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
                 onUpBooksBadgeView = binding.bottomNavigationView.addBadgeView(1)
             }
             onUpBooksBadgeView!!.setBadgeCount(it)
-            updateFloatingBottomMenu()
+            val index = realPositions.indexOf(idBookshelf)
+            val count = bookshelfBadgeCount.takeIf { it > 0 }
+            if (!binding.floatingBottomNavigation.updateIconBadge(index, count)) {
+                updateFloatingBottomMenu()
+            }
         }
         observeEvent<String>(EventBus.RECREATE) {
             recreate()

@@ -2,6 +2,7 @@ package io.legado.app.ui.book.changesource
 
 import io.legado.app.constant.BookSourceType
 import io.legado.app.constant.BookType
+import io.legado.app.data.entities.BookSourcePart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,6 +13,42 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class ChangeSourceFilterTest {
     private val manga = ChangeSourceFilter(BookSourceType.image, true, "")
+
+    @Test
+    fun rememberModeKeepsTheExistingScopeEvenIfTheSourceOrGroupIsGone() {
+        val current = BookSourcePart(bookSourceGroup = "A")
+        assertEquals("B", ChangeSourceFilter.initialGroup(false, "B", current))
+        assertEquals("", ChangeSourceFilter.initialGroup(false, "", current))
+        assertEquals("搜索失效", ChangeSourceFilter.initialGroup(false, "搜索失效", null))
+    }
+
+    @Test
+    fun followModeUsesOnlyVisibleGroupsOfAnEnabledCurrentSource() {
+        val source = BookSourcePart(bookSourceGroup = "搜索失效； A，WebView; A")
+        assertEquals("A", ChangeSourceFilter.initialGroup(true, "B", source))
+        assertEquals("A", ChangeSourceFilter.initialGroup(true, "搜索失效", source))
+        assertEquals("", ChangeSourceFilter.initialGroup(true, "A", source.copy(enabled = false)))
+        assertEquals("", ChangeSourceFilter.initialGroup(true, "A", null))
+        listOf(null, " ; ，", "校验超时,发现目录失效；搜索正文失效;https://example.test").forEach {
+            assertEquals("", ChangeSourceFilter.initialGroup(true, "A", source.copy(bookSourceGroup = it)))
+        }
+    }
+
+    @Test
+    fun followModePrefersAnExactLastMatchThenMenuOrderRegardlessOfInputOrder() {
+        listOf("B,AB,搜索失效", " AB；搜索失效，B", "B;B;AB").forEach {
+            val source = BookSourcePart(bookSourceGroup = it)
+            assertEquals("B", ChangeSourceFilter.initialGroup(true, "B", source))
+            assertEquals("AB", ChangeSourceFilter.initialGroup(true, "A", source))
+            assertEquals("AB", ChangeSourceFilter.initialGroup(true, "", source))
+        }
+        val menu = manga.visibleGroupOptions(sequenceOf("紫,安,搜索失效"))
+            .sortedWith(ChangeSourceFilter.groupOrder)
+        assertEquals(
+            menu.first(),
+            ChangeSourceFilter.initialGroup(true, "C", BookSourcePart(bookSourceGroup = menu.reversed().joinToString())),
+        )
+    }
 
     @Test
     fun bookMediaFlagsMapToDeclaredSourceTypes() {
@@ -116,6 +153,32 @@ class ChangeSourceFilterTest {
         val sources = listOf(BookSourceType.default to "仅小说", BookSourceType.image to "漫画")
         assertTrue(sources.none { (type, group) -> selected.acceptsSource(type, true, group) })
         assertEquals("仅小说", selected.group)
+    }
+
+    @Test
+    fun pickerUsesSearchVisibilityAndKeepsOrdinaryGroups() {
+        val sourceGroups = sequenceOf(
+            "小说 书源,发现规则为空,发现目录失效,发现失效,发现正文失效",
+            "漫画 书源;搜索链接规则为空;搜索目录失效;搜索失效;搜索正文失效",
+            "小说 书源；网站失效；WebView；https://api.example.com",
+            "NGJS，已阻止弹窗", null
+        )
+        assertEquals(
+            listOf("小说 书源", "漫画 书源", "NGJS", "已阻止弹窗"),
+            manga.visibleGroupOptions(sourceGroups)
+        )
+    }
+
+    @Test
+    fun hiddenHistoricalGroupIsNotOfferedAndScopeIsNotSilentlyExpanded() {
+        val selected = manga.copy(group = "搜索失效")
+        assertEquals(listOf("漫画"), selected.visibleGroupOptions(sequenceOf("漫画,搜索失效")))
+        assertTrue(selected.acceptsSource(BookSourceType.image, true, "漫画,搜索失效"))
+        assertFalse(selected.acceptsSource(BookSourceType.image, true, "漫画"))
+        assertEquals(
+            listOf("漫画", "旧自定义分组"),
+            manga.copy(group = "旧自定义分组").visibleGroupOptions(sequenceOf("漫画"))
+        )
     }
 
     @Test

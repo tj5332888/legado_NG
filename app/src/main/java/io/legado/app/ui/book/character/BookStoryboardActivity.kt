@@ -13,19 +13,21 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import io.legado.app.R
 import io.legado.app.base.BaseActivity
-import io.legado.app.base.ComposeActivityBinding
-import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookCharacter
 import io.legado.app.data.entities.BookCharacterProfile
 import io.legado.app.data.entities.BookTtsCastRole
 import io.legado.app.help.ai.AiTtsStoryboardHelper
+import io.legado.app.help.ai.VoiceStageStore
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.tts.ReadAloudTtsRouter
+import io.legado.app.help.tts.BookTtsAutomationConfig
 import io.legado.app.help.tts.BookTtsCastingCoordinator
-import io.legado.app.help.tts.TtsEngineStore
+import io.legado.app.help.tts.ReadAloudVoices
+import io.legado.app.help.tts.ReadAloudParagraphProjection
 import io.legado.app.help.tts.TtsEngineSetting
 import io.legado.app.help.tts.TtsEngineType
+import io.legado.app.help.tts.TtsPlaybackProfile
 import io.legado.app.help.tts.TtsPlayerFactory
 import io.legado.app.help.tts.TtsScriptEngineClient
 import io.legado.app.help.tts.TtsSpeedPolicy
@@ -37,27 +39,30 @@ import io.legado.app.help.tts.packages.MicrosoftOfflineClient
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
+import io.legado.app.ui.design.components.compose.NgActionMenuHostBinding
 import io.legado.app.ui.design.theme.NgAppTheme
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
-import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import splitties.init.appCtx
 
-class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
+class BookStoryboardActivity : BaseActivity<NgActionMenuHostBinding>() {
 
-    override val binding by viewBinding(ComposeActivityBinding::inflate)
+    override val binding by viewBinding(NgActionMenuHostBinding::inflate)
     private lateinit var workKey: String
     private var bookName: String = ""
     private var bookAuthor: String = ""
     private var previewJob: Job? = null
+    private var previewSegment: StoryboardSegment? = null
     private var storyboardJob: Job? = null
     private var renderJob: Job? = null
     private var previewPlayer: ExoPlayer? = null
@@ -121,7 +126,7 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
         binding.composeView.setViewCompositionStrategy(
             ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
         )
-        binding.composeView.setContent {
+        binding.setContent {
             NgAppTheme {
                 if (showingCacheList) {
                     BookStoryboardCacheScreen(
@@ -295,7 +300,7 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
         if (rows.isEmpty()) return
         confirmationRequest = StoryboardConfirmationRequest(
             title = getString(R.string.book_storyboard_batch_delete_title, rows.size),
-            message = getString(R.string.book_storyboard_batch_delete_message, rows.size),
+            message = getString(R.string.book_storyboard_batch_delete_message),
             destructive = true,
             onConfirm = {
                 exitCacheSelection()
@@ -307,7 +312,13 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
     private fun openCacheRow(chapterIndex: Int) {
         val row = cacheRows.firstOrNull { it.chapterIndex == chapterIndex } ?: return
         row.entry?.let { entry ->
-            showStoryboard(entry.storyboard, row.chapterIndex)
+            val book = ReadBook.book ?: return
+            storyboardJob?.cancel()
+            storyboardJob = lifecycleScope.launch {
+                val cached = withContext(IO) { VoiceStageStore.forPreview(book, entry.storyboard) }
+                if (ReadBook.book?.bookUrl == book.bookUrl) showStoryboard(cached, row.chapterIndex)
+                storyboardJob = null
+            }
         } ?: run {
             if (row.isCurrent) loadStoryboard()
         }
@@ -441,7 +452,7 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
                     IllegalStateException("当前书籍为空")
                 )
                 runCatching {
-                    if (forceRegenerate) {
+                    val prepared = if (forceRegenerate) {
                         AiTtsStoryboardHelper.regenerate(
                             book = book,
                             chapterIndex = ReadBook.durChapterIndex,
@@ -457,7 +468,18 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
                             content = content,
                             characters = characters
                         )
-                    } to characters
+                    }
+                    try {
+                        BookTtsCastingCoordinator.assignMissingRolesForPlayback(
+                            workKey, prepared, retryFailed = forceRegenerate
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // 有效的分镜仍然可以查看，避免把选音失败当作生成失败而反复重做整章。
+                        toastOnUi("分镜已生成，自动选音失败\n${e.localizedMessage}")
+                    }
+                    prepared to characters
                 }
             }
             result
@@ -470,7 +492,10 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
                         }
                     }
                 }
-                .onFailure { renderEmpty("AI 分镜生成失败：${it.localizedMessage ?: "未知错误"}") }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    renderEmpty("AI 分镜生成失败：${it.localizedMessage ?: "未知错误"}")
+                }
             storyboardJob = null
         }
     }
@@ -633,7 +658,7 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
             }
             .map(BookTtsCastingCoordinator::normalizeIdentityName)
             .toSet()
-        val router = ReadBook.book?.let { ReadAloudTtsRouter.create(it) }
+        val router = ReadAloudTtsRouter.create(workKey)
         val baseEngine = currentBaseEngine()
         return StoryboardRoutingState(
             scenes = buildStoryboardSceneUi(
@@ -835,7 +860,6 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
                             it != identity && it != segment.type.displayName()
                         },
                         voice = actualVoiceLabel(
-                            scene = scene,
                             segment = segment,
                             router = router,
                             baseEngine = baseEngine,
@@ -894,46 +918,37 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
     }
 
     private fun actualVoiceLabel(
-        scene: StoryboardScene,
         segment: StoryboardSegment,
         router: ReadAloudTtsRouter?,
         baseEngine: TtsEngineSetting?,
     ): String {
-        baseEngine ?: return "声音加载中…"
-        val route = resolvedRoute(scene, segment, router, baseEngine)
-        val engine = route?.engine ?: baseEngine
-        val voiceId = route?.voiceId ?: engine.activeVoiceId
+        baseEngine ?: return "请检查朗读引擎和旁白"
+        val route = router?.route(segment, baseEngine) ?: return "未选择本书配音"
+        return actualVoiceLabel(route)
+    }
+
+    private fun actualVoiceLabel(route: ReadAloudTtsRouter.Route): String {
+        if (route.needsAssignment) return "待分配发音人"
+        route.problem?.let { return it.substringBefore('，') }
+        val engine = route.engine
+        val voiceId = route.voiceId
         val voiceName = engine.enabledVoices().firstOrNull { it.id == voiceId }?.name
             ?: voiceId?.takeIf { it.isNotBlank() }
             ?: "默认声音"
-        return if (route?.bindingUnavailable == true) {
-            "发音人不可用 · 已改用 $voiceName · ${engine.name}"
-        } else {
-            buildString {
-                append(voiceName).append(" · ").append(engine.name)
-                if (route?.sceneOverrideUsed == true) append(" · 场景音色")
+        return buildString {
+            if (route.byNarrator) append("旁白代读 · ")
+            when (route.voiceStage) {
+                "child" -> append("儿童 · ")
+                "teen" -> append("少年 · ")
+                "young_adult" -> append("青年 · ")
+                "middle_aged" -> append("中年 · ")
+                "older_adult" -> append("老年 · ")
             }
+            append(voiceName).append(" · ").append(engine.name)
         }
     }
 
-    private fun currentBaseEngine() =
-        (ReadAloud.httpTtsEngineV2 ?: runCatching { TtsEngineStore.activeEngine() }.getOrNull())
-            ?.takeIf { it.isSelectable && it.usesGeneratedAudio }
-
-    private fun resolvedRoute(
-        scene: StoryboardScene,
-        segment: StoryboardSegment,
-        router: ReadAloudTtsRouter?,
-        baseEngine: TtsEngineSetting,
-    ): ReadAloudTtsRouter.Route? {
-        return router?.route(segment, baseEngine, scene) ?: ReadAloudTtsRouter.Route(
-            engine = baseEngine,
-            voiceId = baseEngine.activeVoiceId,
-            styleId = null,
-            fallbackUsed = segment.type == StoryboardSegmentType.DIALOGUE ||
-                segment.type == StoryboardSegmentType.THOUGHT
-        )
-    }
+    private fun currentBaseEngine() = ReadAloudVoices.playback(workKey, multi = true).engine
 
     private fun StoryboardSegment.details(scene: StoryboardScene): String {
         return buildList {
@@ -956,10 +971,10 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
     private fun currentParagraphIndex(chapterIndex: Int): Int? {
         if (chapterIndex != ReadBook.durChapterIndex) return null
         val chapter = ReadBook.curTextChapter?.takeIf { it.isCompleted } ?: return null
-        val pageSplit = appCtx.getPrefBoolean(PreferKey.readAloudByPage)
-        val paragraphs = chapter.getParagraphs(pageSplit).filter { it.text.isNotBlank() }
-        val position = ReadBook.durChapterPos
-        return paragraphs.indexOfFirst { position in it.chapterIndices }.takeIf { it >= 0 }
+        val text = AiTtsStoryboardHelper.readAloudContentFromChapter(chapter)
+        val paragraphs = AiTtsStoryboardHelper.paragraphsFromContent(text)
+        return ReadAloudParagraphProjection(text, paragraphs).playbackIndexAt(ReadBook.durChapterPos)
+            .takeIf { it >= 0 }
     }
 
     private fun StoryboardSegment.virtualSpeakerName(): String {
@@ -989,28 +1004,60 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
         }
     }
 
+    private fun refreshVoiceLabels() {
+        val index = detailChapterIndex ?: return
+        renderJob?.cancel()
+        loadStoryboardRoutingState(index, detailChapterTitle, detailScenes.map { it.source })
+    }
+
+    private fun previewRoute(segment: StoryboardSegment): ReadAloudTtsRouter.Route {
+        val selection = ReadAloudVoices.playback(workKey, multi = true)
+        val narrator = selection.engine ?: error(selection.error ?: "未选择本书配音")
+        return ReadAloudTtsRouter.create(workKey).route(segment, narrator)
+    }
+
+    private suspend fun preparePreviewRoute(segment: StoryboardSegment): ReadAloudTtsRouter.Route {
+        val engineId = ReadAloudVoices.prepare(workKey, multi = true).roleEngineId
+        val current = previewRoute(segment)
+        if (!current.needsAssignment) return current
+
+        // 只补本次试听的角色和声龄。名字或人物卡命中的角色以实际路由为准，保留客串令牌。
+        BookTtsCastingCoordinator.assignMissingVoices(
+            workKey, sequenceOf(segment.copy(castRoleId = current.roleId)), retryFailed = true
+        ) { toastOnUi("正在分配发音人…") }
+        currentCoroutineContext().ensureActive()
+        check(ReadAloudVoices.settings(workKey).roleEngineId == engineId) {
+            "多人朗读引擎已切换，请重新试听"
+        }
+        val refreshed = previewRoute(segment)
+        check(!refreshed.needsAssignment) { "未选到发音人，请重试或在角色朗读中指定声音" }
+        return refreshed
+    }
+
     private fun previewStoryboardSegment(scene: StoryboardScene, segment: StoryboardSegment) {
+        if (previewJob?.isActive == true && previewSegment === segment) return
         stopPreview()
         val text = normalizeStoryboardSynthesisText(segment.text, segment.type)
         if (text.isBlank()) {
             toastOnUi("片段内容为空")
             return
         }
-        val baseEngine = (ReadAloud.httpTtsEngineV2 ?: runCatching { TtsEngineStore.activeEngine() }.getOrNull())
-            ?.takeIf { it.isSelectable && it.usesGeneratedAudio }
-        if (baseEngine == null) {
-            toastOnUi("当前朗读引擎不支持片段试听")
-            return
-        }
-        toastOnUi("正在合成片段试听...")
+        previewSegment = segment
         previewJob = lifecycleScope.launch {
             val result = runCatching {
-                val prepared = withContext(IO) {
-                    val router = ReadBook.book?.let { ReadAloudTtsRouter.create(it) }
-                    val route = router?.route(segment, baseEngine, scene)
-                    val engine = (route?.engine ?: baseEngine)
-                        .takeIf { it.isSelectable && it.usesGeneratedAudio }
-                        ?: error("角色绑定的朗读引擎不可用")
+                val (route, voice) = withContext(IO) {
+                    val selected = preparePreviewRoute(segment)
+                    selected to actualVoiceLabel(selected)
+                }
+                // 播放或预加载也可能先完成选音。只刷新声音标签，保留展开状态和原文锚点。
+                val displayed = detailScenes.firstOrNull { it.source === scene }
+                    ?.segments?.firstOrNull { it.source === segment }?.voice
+                route.problem?.let { error(it) }
+                if (displayed != voice) refreshVoiceLabels()
+                toastOnUi("正在合成片段试听...")
+                val (file, profile, params) = withContext(IO) {
+                    val engine = route.engine
+                    val voiceId = route.voiceId
                     val synthesisContext = segment
                         .toTtsSynthesisContext(scene)
                         ?.forEngineCapabilities(engine)
@@ -1020,34 +1067,54 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
                             check(Build.VERSION.SDK_INT >= 26) { "微软离线语音需要 Android 8.0 或更高版本" }
                             MicrosoftOfflineClient.synthesize(
                                 this@BookStoryboardActivity, engine.offlineRevision.orEmpty(),
-                                route?.voiceId ?: engine.activeVoiceId.orEmpty(), text,
+                                voiceId.orEmpty(), text,
                             )
                         } else {
                             TtsScriptEngineClient.getSynthesisStream(
                                 engine = engine,
                                 text = text,
-                                voiceId = route?.voiceId ?: engine.activeVoiceId,
-                                styleId = route?.styleId,
-                                synthesisContext = synthesisContext
+                                voiceId = voiceId,
+                                styleId = null,
+                                synthesisContext = synthesisContext,
+                                coroutineContext = currentCoroutineContext()
                             )
                         }
                     }
-                    file to engine.voicePlaybackParams(route?.voiceId ?: engine.activeVoiceId)
+                    currentCoroutineContext().ensureActive()
+                    // 合成可能晚于另一个页面的手选或引擎切换。此处只核对，不自动再选或再合成。
+                    if (previewRoute(segment) != route) {
+                        file.delete()
+                        error("发音人已变更，请重新试听")
+                    }
+                    val profile = TtsPlaybackProfile(
+                        engine.id, voiceId, isThought = segment.type == StoryboardSegmentType.THOUGHT
+                    )
+                    Triple(file, profile, engine.voicePlaybackParams(voiceId))
                 }
                 previewPlayer?.release()
-                previewPlayer = TtsPlayerFactory.create(this@BookStoryboardActivity).apply {
-                    setMediaItem(MediaItem.fromUri(Uri.fromFile(prepared.first)))
-                    TtsPlayerFactory.applyPlaybackAdjustments(
-                        player = this,
-                        baseRate = TtsSpeedPolicy.playbackRate(AppConfig.speechRatePlay),
-                        voiceParams = prepared.second,
-                    )
+                val rate = TtsSpeedPolicy.playbackRate(AppConfig.speechRatePlay)
+                previewPlayer = TtsPlayerFactory.create(
+                    this@BookStoryboardActivity, allowFormatChanges = profile.isThought
+                ).apply {
+                    val uri = Uri.fromFile(file)
+                    if (profile.isThought) {
+                        TtsPlayerFactory.registerPlaybackProfile(this, profile, params)
+                        TtsPlayerFactory.setThoughtEffectEnabled(
+                            this, BookTtsAutomationConfig.thoughtEffectEnabled(workKey)
+                        )
+                        setMediaItem(MediaItem.Builder().setUri(uri).setTag(profile).build())
+                        TtsPlayerFactory.applyPlaybackBaseRate(this, rate)
+                    } else {
+                        setMediaItem(MediaItem.fromUri(uri))
+                        TtsPlayerFactory.applyPlaybackAdjustments(this, rate, params)
+                    }
                     prepare()
                     play()
                 }
             }
             result.onFailure {
                 if (it !is CancellationException) {
+                    refreshVoiceLabels()
                     toastOnUi("片段试听失败：${it.localizedMessage ?: it.javaClass.simpleName}")
                 }
             }
@@ -1057,6 +1124,7 @@ class BookStoryboardActivity : BaseActivity<ComposeActivityBinding>() {
     private fun stopPreview() {
         previewJob?.cancel()
         previewJob = null
+        previewSegment = null
         previewPlayer?.release()
         previewPlayer = null
     }

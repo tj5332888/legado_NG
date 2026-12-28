@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.PopupProperties
 import io.legado.app.R
 import io.legado.app.data.entities.BookChapter
@@ -42,8 +41,9 @@ import io.legado.app.help.gsyVideo.VideoPlaybackBridge
 import io.legado.app.help.gsyVideo.VideoPlaybackState
 import io.legado.app.model.VideoPlay
 import io.legado.app.ui.design.components.compose.*
-import io.legado.app.ui.design.components.NgDialogVariant
-import io.legado.app.ui.design.theme.NgTheme
+import io.legado.app.ui.design.components.compose.NgActionDialogWindow
+import io.legado.app.ui.design.components.compose.NgContentTypography
+import io.legado.app.ui.design.components.compose.NgMessageContent
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -112,7 +112,7 @@ fun VideoPlayerScreen(
                             listOf(Color.Black.copy(alpha = .55f), Color.Transparent))))
                         Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            if (!locked) VideoIcon(R.drawable.ic_arrow_back, "返回", onBack)
+                            if (!locked) VideoIcon(R.drawable.ic_chevron_left_search, "返回", onBack)
                             if (mode == VideoPresentation.FULLSCREEN && !locked) Text(state.title.ifBlank { title.orEmpty() },
                                 Modifier.weight(1f), color = Color.White, fontSize = 16.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -125,7 +125,9 @@ fun VideoPlayerScreen(
                                     more = false
                                     if (item.itemId == R.id.menu_config_settings) panel = "settings"
                                     else onAction(item.itemId)
-                                }, properties = PopupProperties(focusable = true))
+                                },
+                                widthVariant = NgExpandableActionMenuWidthVariant.VISIBLE_CONTENT,
+                                properties = PopupProperties(focusable = true))
                             }
                         }
                         if (!windowed || locked) TextButton(onClick = {
@@ -192,7 +194,7 @@ fun VideoPlayerScreen(
                         Column(Modifier.align(Alignment.Center).widthIn(max = 360.dp).padding(horizontal = 20.dp)
                             .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(12.dp)).padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("暂时无法播放", color = Color.White, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+                            Text("暂时无法播放", color = Color.White, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal)
                             Text(error, Modifier.padding(top = 6.dp), color = Color.White.copy(alpha = .8f),
                                 fontSize = 12.sp, lineHeight = 18.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             VideoTextAction("重试") { VideoPlaybackBridge.retry() }
@@ -248,12 +250,15 @@ fun VideoPlayerScreen(
             }
         }
     }
-    if (state.networkConfirmation) Dialog({ VideoPlaybackBridge.confirmNetwork(false) }) {
-        NgDialog("提示", variant = NgDialogVariant.CLASSIC_CONFIRMATION,
-            titleFontSize = 18.sp, titleFontWeight = FontWeight.Medium, actions = {
-            NgDialogTextActionButton("取消", { VideoPlaybackBridge.confirmNetwork(false) })
-            NgDialogTextActionButton("继续播放", { VideoPlaybackBridge.confirmNetwork(true) })
-        }) { Text("当前非 Wi-Fi 网络，是否继续播放？", color = Color(NgTheme.colors.onSurface), fontSize = 14.sp, lineHeight = 20.sp) }
+    if (state.networkConfirmation) NgActionDialogWindow(onDismiss = { VideoPlaybackBridge.confirmNetwork(false) }) {
+        NgMessageContent(
+            title = "提示",
+            message = "当前非 Wi-Fi 网络，是否继续播放？",
+            confirmText = "继续播放",
+            onConfirm = { VideoPlaybackBridge.confirmNetwork(true) },
+            cancelText = "取消",
+            onCancel = { VideoPlaybackBridge.confirmNetwork(false) },
+        )
     }
     when (panel) {
         "speed" -> VideoSpeedSheet(state.speed,
@@ -267,7 +272,7 @@ fun VideoPlayerScreen(
 
 @Composable
 internal fun VideoIcon(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick, modifier.size(48.dp)) { Icon(painterResource(icon), label, Modifier.size(24.dp), tint = Color.White) }
+    IconButton(onClick, modifier.size(48.dp)) { Icon(painterResource(icon), label, Modifier.size(if (icon == R.drawable.ic_more_vert) 20.dp else 24.dp), tint = Color.White) }
 }
 
 @Composable
@@ -310,7 +315,7 @@ private fun ChapterStrip(chapters: List<BookChapter>, selected: Int, onSelect: (
                 .clip(RoundedCornerShape(8.dp)).background(if (selected == index) colors.selectedContainer else colors.cell)
                 .clickable { onSelect(index) }.padding(6.dp), contentAlignment = Alignment.Center) {
                 Text(chapter.title, color = if (selected == index) colors.onAccent else colors.content,
-                    fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
+                    style = NgContentTypography.captionName,
                     maxLines = if (volume) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -318,15 +323,15 @@ private fun ChapterStrip(chapters: List<BookChapter>, selected: Int, onSelect: (
 }
 
 private fun videoMoreItems() = buildList {
-    fun item(id: Int, title: Int, icon: Int = R.drawable.ic_cfg_about) = add(NgExpandableActionMenuItem(id, title, icon))
-    if ((VideoPlay.source as? BookSource)?.customButton == true) item(R.id.menu_custom_btn, R.string.custom_button, R.drawable.ic_custom)
-    item(R.id.menu_config_settings, R.string.config_settings, R.drawable.ic_settings)
-    if (!VideoPlay.source?.loginUrl.isNullOrBlank()) item(R.id.menu_login, R.string.login, R.drawable.ic_lock_outline)
-    item(R.id.menu_copy_video_url, R.string.copy_play_url, R.drawable.ic_copy)
-    item(R.id.menu_open_other_video_player, R.string.open_other_video_player)
-    item(R.id.menu_edit_source, R.string.edit_book_source, R.drawable.ic_edit)
-    item(R.id.menu_log, R.string.log, R.drawable.ic_bug_report)
-    item(R.id.menu_network_log, R.string.network_request_log, R.drawable.ic_network_check)
+    fun item(id: Int, title: Int, icon: Int) = add(NgExpandableActionMenuItem(id, title, icon))
+    if ((VideoPlay.source as? BookSource)?.customButton == true) item(R.id.menu_custom_btn, R.string.custom_button, R.drawable.ic_menu_tabler_adjustments_horizontal)
+    item(R.id.menu_config_settings, R.string.config_settings, R.drawable.ic_menu_tabler_settings_2)
+    if (!VideoPlay.source?.loginUrl.isNullOrBlank()) item(R.id.menu_login, R.string.login, R.drawable.ic_menu_tabler_login_2)
+    item(R.id.menu_copy_video_url, R.string.copy_play_url, R.drawable.ic_menu_tabler_copy)
+    item(R.id.menu_open_other_video_player, R.string.open_other_video_player, R.drawable.ic_menu_tabler_player_play)
+    item(R.id.menu_edit_source, R.string.edit_book_source, R.drawable.ic_menu_tabler_edit)
+    item(R.id.menu_log, R.string.log, R.drawable.ic_menu_tabler_file_text)
+    item(R.id.menu_network_log, R.string.network_request_log, R.drawable.ic_menu_tabler_activity)
 }
 
 @Composable

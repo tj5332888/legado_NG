@@ -67,6 +67,7 @@ import io.legado.app.ui.book.source.BookSourceGroupIcon
 import io.legado.app.ui.config.rememberHasAssistantModelSelection
 import io.legado.app.ui.design.components.compose.NgExpandableActionMenu
 import io.legado.app.ui.design.components.compose.NgExpandableActionMenuItem
+import io.legado.app.ui.design.components.compose.NgExpandableActionMenuWidthVariant
 import io.legado.app.ui.design.components.compose.rememberNgSolidButtonColors
 import io.legado.app.ui.design.components.compose.NgExpandableActionMenuVariant
 import io.legado.app.ui.design.components.compose.NgFloatingToolbarBackButton
@@ -358,6 +359,7 @@ private fun SearchTopBar(
                 sideSlideEndMargin = 10.dp,
                 sideSlideAnchorGap = 8.dp,
                 properties = PopupProperties(focusable = true, clippingEnabled = false),
+                widthVariant = NgExpandableActionMenuWidthVariant.VISIBLE_CONTENT,
                 onItemClick = { item ->
                     if (!menuState.expanded) return@NgExpandableActionMenu
                     menuState.close()
@@ -420,7 +422,7 @@ private fun searchMenuItems(
             NgExpandableActionMenuItem(
                 R.id.menu_clear_history,
                 R.string.clear_records,
-                R.drawable.ic_clear_all
+                R.drawable.ic_book_info_delete
             )
         )
     }
@@ -436,7 +438,8 @@ private fun searchMenuItems(
         NgExpandableActionMenuItem(
             R.id.menu_precision_search,
             R.string.precision_search,
-            R.drawable.ic_archery_target,
+            R.drawable.ic_menu_tabler_target,
+            reserveIndicatorSpace = true,
             checked = precisionSearch
         )
     )
@@ -444,7 +447,8 @@ private fun searchMenuItems(
         NgExpandableActionMenuItem(
             R.id.menu_block_source_dialogs,
             R.string.block_source_dialogs,
-            R.drawable.ic_popup_blocked,
+            R.drawable.ic_menu_tabler_window_off,
+            reserveIndicatorSpace = true,
             checked = blockSourceDialogs
         )
     )
@@ -452,31 +456,31 @@ private fun searchMenuItems(
         NgExpandableActionMenuItem(
             R.id.menu_source_manage,
             R.string.book_source_manage,
-            R.drawable.ic_cfg_source
+            R.drawable.ic_menu_tabler_books
         )
     )
     add(
         NgExpandableActionMenuItem(
             R.id.menu_search_scope,
             R.string.groups_or_source,
-            R.drawable.ic_groups
+            R.drawable.ic_menu_tabler_folders
         )
     )
     add(
         NgExpandableActionMenuItem(
             R.id.menu_diagnostics,
             R.string.diagnostics,
-            R.drawable.ic_bug_report,
+            R.drawable.ic_menu_tabler_stethoscope,
             children = listOf(
                 NgExpandableActionMenuItem(
                     R.id.menu_log,
                     R.string.log,
-                    R.drawable.ic_cfg_about
+                    R.drawable.ic_menu_tabler_file_text
                 ),
                 NgExpandableActionMenuItem(
                     R.id.menu_network_log,
                     R.string.network_request_log,
-                    R.drawable.ic_network_check
+                    R.drawable.ic_menu_tabler_activity
                 )
             )
         )
@@ -487,9 +491,10 @@ private fun searchMenuItems(
                 NgExpandableActionMenuItem(
                     itemId = SELECTED_SOURCE_ITEM_ID,
                     titleRes = 0,
-                    iconRes = R.drawable.ic_groups,
+                    iconRes = R.drawable.ic_menu_tabler_book_2,
                     dividerBefore = true,
                     title = sourceName,
+                    reserveIndicatorSpace = true,
                     checked = true
                 )
             )
@@ -499,8 +504,9 @@ private fun searchMenuItems(
         NgExpandableActionMenuItem(
             itemId = R.id.menu_1,
             titleRes = R.string.all_source,
-            iconRes = R.drawable.ic_check_source,
+            iconRes = R.drawable.ic_menu_tabler_select_all,
             dividerBefore = !isSourceScope,
+            reserveIndicatorSpace = true,
             checked = !isSourceScope && scopeNames.none { it in groups }
         )
     )
@@ -509,13 +515,14 @@ private fun searchMenuItems(
             NgExpandableActionMenuItem(
                 R.id.menu_source_groups,
                 R.string.book_source_groups,
-                R.drawable.ic_groups,
+                R.drawable.ic_menu_tabler_folders,
                 children = groups.mapIndexed { index, group ->
                     NgExpandableActionMenuItem(
                         itemId = SOURCE_SCOPE_ITEM_ID_BASE + index,
                         titleRes = 0,
                         iconRes = BookSourceGroupIcon.resolve(group),
                         title = group,
+                        reserveIndicatorSpace = true,
                         checked = !isSourceScope && group in scopeNames
                     )
                 }

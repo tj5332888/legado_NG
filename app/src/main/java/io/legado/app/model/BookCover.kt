@@ -19,7 +19,6 @@ import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.RequestOptions
 import com.bumptech.glide.request.target.Target
-import com.bumptech.glide.request.target.Target.SIZE_ORIGINAL
 import io.legado.app.R
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.entities.BaseSource
@@ -27,15 +26,19 @@ import io.legado.app.data.entities.Book
 import io.legado.app.help.CacheManager
 import io.legado.app.help.DefaultData
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.isOnlineManga
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.NgCoverAlbumStore
 import io.legado.app.help.glide.BlurTransformation
 import io.legado.app.help.glide.ImageLoader
+import io.legado.app.help.glide.MangaImageRequest
 import io.legado.app.help.glide.OkHttpModelLoader
+import io.legado.app.help.glide.withReaderDecodeBudget
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.utils.BitmapUtils
+import io.legado.app.utils.ReaderBitmapBudget
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getPrefBoolean
@@ -178,24 +181,23 @@ object BookCover {
         loadOnlyWifi: Boolean = false,
         sourceOrigin: String? = null,
         transformation: Transformation<Bitmap>? = null,
+        bookUrl: String? = null,
+        viewportWidth: Int = context.resources.displayMetrics.widthPixels,
+        viewportHeight: Int? = null,
     ): RequestBuilder<Drawable> {
-        var options = RequestOptions().set(OkHttpModelLoader.loadOnlyWifiOption, loadOnlyWifi)
-            .set(OkHttpModelLoader.mangaOption, true)
-        if (sourceOrigin != null) {
-            options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
+        val options = mangaOptions(loadOnlyWifi, sourceOrigin)
+        val request = mangaRequest(options, path, sourceOrigin, bookUrl, preload = false)
+        val builder = if (request != null) {
+            Glide.with(context).load(request).diskCacheStrategy(DiskCacheStrategy.NONE)
+        } else {
+            // Keep source data, never consume an oversized raster cached by the old sizing policy.
+            ImageLoader.load(context, path).apply(options).diskCacheStrategy(DiskCacheStrategy.DATA)
         }
-        options = mangaCacheOptions(options, path, sourceOrigin)
-        return ImageLoader.load(context, path)
-            .apply(options)
-            .override(context.resources.displayMetrics.widthPixels, SIZE_ORIGINAL)
-            .diskCacheStrategy(DiskCacheStrategy.ALL)
-            .skipMemoryCache(true).let {
-                if (transformation != null) {
-                    it.transform(transformation)
-                } else {
-                    it
-                }
-            }
+        val budget = ReaderBitmapBudget.forContext(context,
+            if (transformation == null) ReaderBitmapBudget.Use.MANGA else ReaderBitmapBudget.Use.FILTERED_MANGA)
+        return builder.skipMemoryCache(true).withReaderDecodeBudget(
+            budget, viewportWidth, viewportHeight ?: budget.maxEdge, transformation
+        )
     }
 
     fun preloadManga(
@@ -203,24 +205,40 @@ object BookCover {
         path: String?,
         loadOnlyWifi: Boolean = false,
         sourceOrigin: String? = null,
+        bookUrl: String? = null,
+        metadataOnly: Boolean = false,
     ): RequestBuilder<File?> {
-        var options = RequestOptions().set(OkHttpModelLoader.loadOnlyWifiOption, loadOnlyWifi)
-            .set(OkHttpModelLoader.mangaOption, true)
-        if (sourceOrigin != null) {
-            options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
+        val options = mangaOptions(loadOnlyWifi, sourceOrigin)
+        val builder = Glide.with(context).downloadOnly()
+        // 反向尺寸探测只查询 Glide 缓存，不能触发下载或把非预加载范围的图片落盘。
+        if (metadataOnly) return builder.apply(options).onlyRetrieveFromCache(true).load(path)
+        val request = mangaRequest(options, path, sourceOrigin, bookUrl, preload = true)
+        return if (request != null) {
+            builder.diskCacheStrategy(DiskCacheStrategy.NONE).load(request)
+        } else {
+            builder.apply(options).load(path)
         }
-        options = mangaCacheOptions(options, path, sourceOrigin)
-        return Glide.with(context)
-            .downloadOnly()
-            .apply(options)
-            .load(path)
     }
 
-    /** 这里只捕获请求归属；文件检查仍由 Glide 后台加载线程执行。 */
-    private fun mangaCacheOptions(options: RequestOptions, path: String?, sourceOrigin: String?): RequestOptions {
-        val book = ReadManga.book ?: return options
-        if (path == null || (sourceOrigin != null && sourceOrigin != book.origin)) return options
-        return options.set(OkHttpModelLoader.mangaImageCacheOption, BookHelp.getImage(book, path).path)
+    private fun mangaOptions(loadOnlyWifi: Boolean, sourceOrigin: String?): RequestOptions {
+        val options = RequestOptions().set(OkHttpModelLoader.loadOnlyWifiOption, loadOnlyWifi)
+            .set(OkHttpModelLoader.mangaOption, true)
+        if (sourceOrigin != null) {
+            options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
+        }
+        return options
+    }
+
+    private fun mangaRequest(
+        options: RequestOptions, path: String?, sourceOrigin: String?, bookUrl: String?, preload: Boolean,
+    ): MangaImageRequest? {
+        val book = ReadManga.book ?: return null
+        if (!book.isOnlineManga || path.isNullOrEmpty()) return null
+        if (sourceOrigin != null && sourceOrigin != book.origin || bookUrl != null && bookUrl != book.bookUrl) return null
+        return MangaImageRequest(
+            book.bookUrl, path, BookHelp.getImage(book, path),
+            options.set(OkHttpModelLoader.mangaBookOption, book), preload
+        )
     }
 
     /**

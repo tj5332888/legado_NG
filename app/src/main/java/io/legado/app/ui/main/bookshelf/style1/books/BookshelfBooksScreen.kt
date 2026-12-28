@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -67,15 +68,15 @@ import io.legado.app.R
 import io.legado.app.data.entities.Book
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isUpError
+import io.legado.app.help.config.BookshelfCoverOptions
 import io.legado.app.help.config.BookshelfLayoutMode
 import io.legado.app.help.config.BookshelfCardStyle
 import io.legado.app.help.config.BookshelfCardAppearanceStore
 import io.legado.app.ui.design.components.compose.NgBookshelfCardSurface
 import io.legado.app.ui.design.components.compose.NgBookCover
 import io.legado.app.ui.design.components.compose.NgBookshelfUnreadBadge
-import io.legado.app.ui.design.components.compose.NgBookshelfUpdateIndicator
+import io.legado.app.ui.design.components.compose.NgRefreshRing
 import io.legado.app.ui.design.components.compose.NgPullRefreshBox
-import io.legado.app.ui.design.components.compose.NgPullRefreshIndicatorVariant
 import io.legado.app.ui.design.theme.NgTheme
 import io.legado.app.ui.main.bookshelf.BookshelfGridBackground
 import io.legado.app.ui.main.bookshelf.bookshelfAuthorText
@@ -89,6 +90,7 @@ private val BookshelfGridOuterEdge = 16.dp
 private val BookshelfGridItemInternalInset = 8.dp
 private val BookshelfListDetailsGap = 16.dp
 private val BookshelfSummaryIconPadding = 2.dp
+private val BookshelfSummaryTextSize = 13.sp
 
 @Composable
 internal fun BookshelfBooksScreen(
@@ -115,6 +117,7 @@ internal fun BookshelfBooksScreen(
     onOpenBook: (Book) -> Unit,
     onOpenBookInfo: (Book) -> Unit,
     onOpenBookActions: (Book) -> Unit,
+    coverOptions: BookshelfCoverOptions = BookshelfCoverOptions(),
 ) {
     val gridBackgroundEnabled = layoutMode == BookshelfLayoutMode.GRID && showGridBackground
     BookshelfGridBackground(
@@ -127,7 +130,6 @@ internal fun BookshelfBooksScreen(
             modifier = Modifier.fillMaxSize(),
             enabled = refreshEnabled,
             showIndicator = refreshEnabled,
-            indicatorVariant = NgPullRefreshIndicatorVariant.SINGLE_SPINNER,
         ) {
             if (books.isEmpty()) {
                 Text(
@@ -166,6 +168,7 @@ internal fun BookshelfBooksScreen(
                         spacing = spacing,
                         showBookName = showBookName,
                         coverRadius = coverRadius,
+                        coverOptions = coverOptions,
                         showUnread = showUnread,
                         bottomInset = if (gridBackgroundEnabled) 0.dp else bottomInset,
                         scrollToTopToken = scrollToTopToken,
@@ -220,10 +223,10 @@ private fun BookshelfBookList(
             lineHeight = 12.sp,
         )
         val textMeasurer = rememberTextMeasurer()
-        val labelHeight = with(density) {
-            textMeasurer.measure(formatter.format(1.0), style = style, maxLines = 1).size.height.toDp()
+        val labelSize = textMeasurer.measure(formatter.format(1.0), style = style, maxLines = 1).size
+        with(density) {
+            BookshelfProgressLabels(formatter, style, labelSize.width.toDp(), labelSize.height.toDp())
         }
-        BookshelfProgressLabels(formatter, style, labelHeight)
     } else {
         null
     }
@@ -285,12 +288,13 @@ private fun BookshelfListBookItem(
     onMoreClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val cardHeight = if (compact) 76.dp else 100.dp
+    val minCardHeight = if (compact) 76.dp else 100.dp
     val contentInset = 7.dp
     val progressBottomInset = 1.dp
     val progressLabelHeight = progressLabels?.height ?: 0.dp
     // Keep the original details placement when the footer fits its normal line height.
     val extraDetailsInset = (progressLabelHeight - 12.dp).coerceAtLeast(0.dp)
+    val lastLineInset = maxOf(34.dp, (progressLabels?.width ?: 0.dp) + 6.dp)
     val coverWidth = if (compact) 46.dp else 62.dp
     val coverHeight = if (compact) 60.dp else 84.dp
     val progressColor = Color(NgTheme.colors.primary)
@@ -328,7 +332,6 @@ private fun BookshelfListBookItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .height(cardHeight)
             .clip(shape)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -337,8 +340,12 @@ private fun BookshelfListBookItem(
                 onLongClick = onLongClick,
             ),
     ) {
+        // 默认上下留 7dp，文字较高时先各借用 2dp 留白，再增高整张卡片。
         Row(
-            modifier = Modifier.fillMaxSize().padding(vertical = contentInset),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = minCardHeight)
+                .padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BookshelfCover(
@@ -349,128 +356,87 @@ private fun BookshelfListBookItem(
                     .width(coverWidth)
                     .height(coverHeight),
             )
-            if (compact) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(start = BookshelfListDetailsGap, bottom = extraDetailsInset),
+            // 用真实行高排版。紧凑卡片有余量时均匀分配，不再把三行叠放在固定高度内。
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = minCardHeight - contentInset * 2)
+                    .padding(start = BookshelfListDetailsGap, bottom = extraDetailsInset),
+                verticalArrangement = if (compact) Arrangement.SpaceBetween else Arrangement.Center,
+            ) {
+                Text(
+                    text = book.name,
+                    color = titleColor,
+                    fontSize = 16.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight(NgTheme.typography.contentNameWeight),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 60.dp, bottom = if (compact) 0.dp else 4.dp),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(end = 34.dp),
                 ) {
+                    BookshelfSummaryIcon(
+                        icon = R.drawable.ic_author,
+                        contentDescription = stringResource(R.string.author),
+                    )
                     Text(
-                        text = book.name,
-                        color = titleColor,
-                        fontSize = 16.sp,
-                        lineHeight = 19.sp,
+                        text = authorText,
+                        color = summaryColor,
+                        fontSize = BookshelfSummaryTextSize,
+                        lineHeight = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(end = 60.dp),
+                        modifier = when {
+                            !compact -> Modifier.weight(1f)
+                            book.durChapterTitle.isNullOrBlank() -> Modifier
+                            else -> Modifier.reserveChapterWidth()
+                        },
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(end = 34.dp),
-                    ) {
-                        BookshelfSummaryIcon(
-                            icon = R.drawable.ic_author,
-                            contentDescription = stringResource(R.string.author),
-                        )
-                        Text(
-                            text = authorText,
-                            color = summaryColor,
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (compact) {
                         Text(
                             text = "•",
                             color = summaryColor,
                             fontSize = 11.sp,
+                            lineHeight = 16.sp,
                             modifier = Modifier.padding(horizontal = 4.dp),
                         )
                         Text(
                             text = book.durChapterTitle.orEmpty(),
                             color = summaryColor,
-                            fontSize = 13.sp,
+                            fontSize = BookshelfSummaryTextSize,
                             lineHeight = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                    }
-                    BookshelfSummaryLine(
-                        icon = R.drawable.ic_book_last,
-                        contentDescription = stringResource(R.string.lasted_show),
-                        text = book.latestChapterTitle.orEmpty(),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(end = 34.dp, bottom = 4.dp),
-                    )
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(start = BookshelfListDetailsGap, bottom = extraDetailsInset),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = book.name,
-                        color = titleColor,
-                        fontSize = 16.sp,
-                        lineHeight = 19.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(
-                            end = 60.dp,
-                            bottom = 4.dp,
-                        ),
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(end = 34.dp),
-                    ) {
-                        BookshelfSummaryIcon(
-                            icon = R.drawable.ic_author,
-                            contentDescription = stringResource(R.string.author),
-                        )
+                    } else if (lastUpdateText != null) {
                         Text(
-                            text = authorText,
+                            text = lastUpdateText,
                             color = summaryColor,
-                            fontSize = 13.sp,
+                            fontSize = BookshelfSummaryTextSize,
                             lineHeight = 16.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.padding(horizontal = 6.dp),
                         )
-                        if (lastUpdateText != null) {
-                            Text(
-                                text = lastUpdateText,
-                                color = summaryColor,
-                                fontSize = 13.sp,
-                                lineHeight = 16.sp,
-                                maxLines = 1,
-                                modifier = Modifier.padding(start = 6.dp, end = 6.dp),
-                            )
-                        }
                     }
+                }
+                if (!compact) {
                     BookshelfSummaryLine(
                         icon = R.drawable.ic_history,
                         contentDescription = stringResource(R.string.read_dur_progress),
                         text = book.durChapterTitle.orEmpty(),
                         modifier = Modifier.padding(end = 34.dp),
                     )
-                    BookshelfSummaryLine(
-                        icon = R.drawable.ic_book_last,
-                        contentDescription = stringResource(R.string.lasted_show),
-                        text = book.latestChapterTitle.orEmpty(),
-                        modifier = Modifier.padding(end = 34.dp, bottom = 4.dp),
-                    )
                 }
+                BookshelfSummaryLine(
+                    icon = R.drawable.ic_book_last,
+                    contentDescription = stringResource(R.string.lasted_show),
+                    text = book.latestChapterTitle.orEmpty(),
+                    modifier = Modifier.padding(end = lastLineInset, bottom = 4.dp),
+                )
             }
         }
 
@@ -536,9 +502,22 @@ private fun BookshelfListBookItem(
     }
 }
 
+// 作者按内容取宽，最多给分隔点和当前章预留三个字宽及点号两侧的间距。
+private fun Modifier.reserveChapterWidth() = layout { measurable, constraints ->
+    val available = if (constraints.hasBoundedWidth) {
+        val reserved = minOf(constraints.maxWidth / 2, BookshelfSummaryTextSize.roundToPx() * 3 + 8.dp.roundToPx())
+        constraints.copy(maxWidth = (constraints.maxWidth - reserved).coerceAtLeast(constraints.minWidth))
+    } else {
+        constraints
+    }
+    val author = measurable.measure(available)
+    layout(author.width, author.height) { author.placeRelative(0, 0) }
+}
+
 private data class BookshelfProgressLabels(
     val formatter: NumberFormat,
     val style: TextStyle,
+    val width: Dp,
     val height: Dp,
 )
 
@@ -598,7 +577,7 @@ private fun BookshelfSummaryLine(
         Text(
             text = text,
             color = colorResource(R.color.tv_text_summary),
-            fontSize = 13.sp,
+            fontSize = BookshelfSummaryTextSize,
             lineHeight = 16.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -630,6 +609,7 @@ private fun BookshelfBookGrid(
     spacing: Int,
     showBookName: Int,
     coverRadius: Int,
+    coverOptions: BookshelfCoverOptions,
     showUnread: Boolean,
     bottomInset: Dp,
     scrollToTopToken: Long,
@@ -640,6 +620,7 @@ private fun BookshelfBookGrid(
     onOpenBookInfo: (Book) -> Unit,
 ) {
     val state = rememberLazyGridState()
+    val motion = rememberGridCoverMotion(coverOptions, state, columns, isEInk)
     val density = LocalDensity.current
     val itemSpacing = with(density) { spacing.toDp() }
     val edgeExtra = with(density) { 24.toDp() }
@@ -656,6 +637,7 @@ private fun BookshelfBookGrid(
     LazyVerticalGrid(
         columns = GridCells.Fixed(spanCount),
         state = state,
+        flingBehavior = rememberGridFlingBehavior(isEInk),
         contentPadding = PaddingValues(
             start = horizontalContentPadding,
             end = horizontalContentPadding,
@@ -667,6 +649,9 @@ private fun BookshelfBookGrid(
             val rowIndex = index / spanCount
             BookshelfGridBookItem(
                 book = book,
+                motion = motion,
+                index = index,
+                columns = spanCount,
                 modifier = Modifier.animateItem(),
                 itemPadding = PaddingValues(
                     start = itemSpacing,
@@ -690,6 +675,9 @@ private fun BookshelfBookGrid(
 @Composable
 private fun BookshelfGridBookItem(
     book: Book,
+    motion: GridCoverMotion?,
+    index: Int,
+    columns: Int,
     modifier: Modifier = Modifier,
     itemPadding: PaddingValues,
     showBookName: Int,
@@ -702,6 +690,11 @@ private fun BookshelfGridBookItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val layers = gridCoverLayers(
+        motion, index, columns, coverRadius, interactionSource, book.name, itemPadding.calculateTopPadding(),
+    )
+    // 厚书的两个面在同一个外轮廓内裁剪，接缝不能再套原图的四角圆角。
+    val imageRadius = if (layers == null) coverRadius else 0
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -726,14 +719,18 @@ private fun BookshelfGridBookItem(
                     .fillMaxWidth()
                     .padding(4.dp)
                     .aspectRatio(3f / 4f)
-                    .clip(RoundedCornerShape(coverRadius.coerceAtLeast(0).dp)),
+                    .then(layers?.book ?: Modifier)
+                    .then(if (layers == null) Modifier.clip(RoundedCornerShape(imageRadius.coerceAtLeast(0).dp)) else Modifier),
             ) {
-                BookshelfCover(
+                NgBookCover(
                     book = book,
-                    coverRadius = coverRadius,
-                    coverRevision = coverRevision,
-                    modifier = Modifier.fillMaxSize(),
+                    coverRadius = imageRadius,
+                    revision = coverRevision,
+                    onArtworkChanged = layers?.onArtworkChanged,
+                    artworkOverlay = motion?.materials?.foil,
+                    modifier = Modifier.fillMaxSize().then(layers?.artwork ?: Modifier),
                 )
+                layers?.reflection?.let { Spacer(Modifier.matchParentSize().then(it)) }
                 if (showBookName == 2) {
                     val verticalBookName = remember(book.name) {
                         book.name.codePoints().toArray()
@@ -744,6 +741,7 @@ private fun BookshelfGridBookItem(
                         color = Color.White,
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
+                        fontWeight = FontWeight(NgTheme.typography.contentNameWeight),
                         textAlign = TextAlign.Center,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -787,6 +785,7 @@ private fun BookshelfGridBookItem(
                 color = colorResource(R.color.primaryText),
                 fontSize = 12.sp,
                 lineHeight = 15.sp,
+                fontWeight = FontWeight(NgTheme.typography.contentNameWeight),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -817,7 +816,9 @@ private fun BookshelfCover(
 
 @Composable
 private fun BookshelfLoading(modifier: Modifier = Modifier) {
-    NgBookshelfUpdateIndicator(modifier = modifier)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        NgRefreshRing(modifier = Modifier.size(20.dp))
+    }
 }
 
 @Composable

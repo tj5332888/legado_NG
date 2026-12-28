@@ -7,14 +7,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import io.legado.app.help.pet.PetPluginStore
+import io.legado.app.ui.design.components.compose.NG_ACTION_DIALOG_MARGIN_DP
+import io.legado.app.ui.design.components.compose.NgSingleChoiceDialogContent
+import io.legado.app.ui.design.components.compose.NgSingleChoiceOption
+import io.legado.app.ui.design.components.compose.ngDeleteMessage
+import io.legado.app.ui.design.components.compose.showNgConfirmationDialog
 import io.legado.app.ui.pet.PetManagerActivity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
 import android.view.Window
 import android.widget.Toast
 import androidx.activity.ComponentDialog
@@ -29,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import io.legado.app.R
@@ -100,6 +104,8 @@ import io.legado.app.help.ai.openAiCreditGrantsUrl
 import io.legado.app.help.ai.usesAccountLogin
 import io.legado.app.help.ai.withCatalogCapabilities
 import io.legado.app.help.ai.workBuddySessions
+import io.legado.app.help.ai.workBuddyAccountLabels
+import io.legado.app.help.ai.WorkBuddyScheduledTasks
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.ui.code.CodeEditActivity
 import io.legado.app.ui.design.components.NgStatusTagSpec
@@ -310,6 +316,21 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         initProviderDetailCompose()
         initSkillCompose()
         initFeatureSettingsCompose()
+        var observedCreditChange: WorkBuddyScheduledTasks.CreditChange? = null
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                WorkBuddyScheduledTasks.creditChange.collect { change ->
+                    if (change != null && change != observedCreditChange &&
+                        visibleWorkBuddyProvider(change.accountId) != null
+                    ) {
+                        workBuddyCreditsJob?.join()
+                        // 旧请求可能在后台领取之前返回，故等待后再重查当前账号。
+                        refreshWorkBuddyCredits(change.accountId)
+                        observedCreditChange = change
+                    }
+                }
+            }
+        }
         val initialPage = arguments?.getString(ARG_INITIAL_PAGE)
             ?: activity?.intent?.getStringExtra(EXTRA_INITIAL_PAGE)
         entryPage = when (initialPage) {
@@ -793,28 +814,26 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
     }
 
     private fun showOperationPermissionDialog() {
-        val modes = AiOperationPermissionMode.entries.toTypedArray()
         val dialog = ComponentDialog(requireContext())
         val composeView = androidx.compose.ui.platform.ComposeView(requireContext()).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 NgAppTheme(updateSystemBars = false) {
-                    AiOperationPermissionDialogContent(
+                    NgSingleChoiceDialogContent(
                         title = getString(R.string.ai_operation_permission),
-                        options = modes.map { mode ->
-                            AiOperationPermissionOptionUiModel(
-                                title = operationPermissionModeTitle(mode),
+                        options = AiOperationPermissionMode.entries.map { mode ->
+                            NgSingleChoiceOption(
+                                label = operationPermissionModeTitle(mode),
+                                value = mode,
                                 summary = operationPermissionModeSummary(mode),
-                                selected = AiConfig.operationPermissionMode == mode,
                             )
                         },
-                        onSelect = { index ->
-                            modes.getOrNull(index)?.let { mode ->
-                                AiConfig.operationPermissionMode = mode
-                                dialog.dismiss()
-                                refreshMain()
-                                refreshModelSettings()
-                            }
+                        selectedValue = AiConfig.operationPermissionMode,
+                        onSelected = { mode ->
+                            AiConfig.operationPermissionMode = mode
+                            dialog.dismiss()
+                            refreshMain()
+                            refreshModelSettings()
                         },
                     )
                 }
@@ -822,7 +841,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         }
         dialog.setContentView(composeView)
         dialog.show()
-        dialog.applyNgWindow()
+        dialog.applyNgWindow(marginDp = NG_ACTION_DIALOG_MARGIN_DP)
     }
 
     private fun operationPermissionModeTitle(mode: AiOperationPermissionMode): String {
@@ -941,15 +960,15 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
             }
             dialog.setContentView(composeView)
             dialog.show()
-            dialog.applyNgWindow()
+            dialog.applyNgWindow(marginDp = NG_ACTION_DIALOG_MARGIN_DP)
         }
     }
 
     private fun confirmClearAiMemory(parentDialog: Dialog) {
-        showAiClassicDialog(
+        requireContext().showNgConfirmationDialog(
             title = getString(R.string.ai_memory_clear),
             message = getString(R.string.ai_memory_clear_confirm),
-            cancelText = getString(R.string.no),
+            confirmText = getString(R.string.clear),
             onConfirm = {
                 viewLifecycleOwner.lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
@@ -1553,7 +1572,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         val workBuddy = currentProviderId == AiDefaultProviders.WORK_BUDDY_ID
         when (action) {
             is AiProviderDetailAction.ChatGptSignIn ->
-                if (workBuddy) runWorkBuddyAction(WorkBuddyAction.SIGN_IN) else signInToChatGpt(action.addAccount)
+                if (workBuddy) runWorkBuddyAction(WorkBuddyAction.SIGN_IN, action.addAccount) else signInToChatGpt(action.addAccount)
             AiProviderDetailAction.ChatGptCancelSignIn -> {
                 if (workBuddy && workBuddyAction == WorkBuddyAction.SIGN_IN) workBuddyJob?.cancel()
                 else if (chatGptSigningIn) chatGptJob?.cancel()
@@ -1577,6 +1596,17 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
             is AiProviderDetailAction.ChatGptSelectAccount -> {
                 if (chatGptJob?.isActive == true) return
                 val provider = currentProviderId?.let(AiProviderStore::provider) ?: return
+                if (workBuddy) {
+                    if (workBuddyJob?.isActive == true || workBuddyClaimingCredits) return
+                    val selected = workBuddySessions.account(action.accountId) ?: return
+                    if (provider.workBuddyAccountId == selected.id) return
+                    clearWorkBuddyCredits()
+                    workBuddyNotice = null
+                    AiProviderStore.selectWorkBuddyAccount(selected.id)
+                    refreshCurrentDetail()
+                    if (!selected.reauthorizationRequired) AiProviderStore.provider(provider.id)?.let(::maybeAutoFetchModels)
+                    return
+                }
                 val account = provider.accountSessions()?.account(action.accountId) ?: return
                 if (account.tokens == null || account.needsReauthorization()) {
                     signInToChatGpt(addAccount = false, registeredAccountId = account.clientId)
@@ -1646,10 +1676,15 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         )
 
     private fun workBuddyUiState(provider: AiProviderSetting): AiChatGptProviderUiState {
-        val account = workBuddySessions.account(provider.workBuddyAccountId)
+        val registered = workBuddySessions.accounts()
+        val labels = workBuddyAccountLabels(registered, provider.name)
+        val options = registered.map { NgFormSelectOption(labels.getValue(it.id), it.id) }
+        val account = registered.firstOrNull { it.id == provider.workBuddyAccountId }
         val hasCreditsSnapshot = account != null && account.id == workBuddyCreditsAccountId
         return AiChatGptProviderUiState(
-            currentAccount = account?.let { NgFormSelectOption(it.nickname ?: provider.name, it.id) },
+            currentAccount = options.firstOrNull { it.value == account?.id },
+            accounts = options,
+            hasRegisteredAccounts = registered.isNotEmpty(),
             planAuthorized = account != null && !account.reauthorizationRequired,
             needsReauthorization = account?.reauthorizationRequired == true,
             signingIn = workBuddyAction == WorkBuddyAction.SIGN_IN,
@@ -1768,7 +1803,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         workBuddyClaimingCredits = false
     }
 
-    private fun runWorkBuddyAction(action: WorkBuddyAction) {
+    private fun runWorkBuddyAction(action: WorkBuddyAction, addAccount: Boolean = false) {
         if (workBuddyJob?.isActive == true || workBuddyClaimingCredits) return
         val provider = currentProviderId?.let(AiProviderStore::provider)
             ?.takeIf { it.isWorkBuddyAccountProvider() } ?: return
@@ -1781,14 +1816,15 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
             try {
                 when (action) {
                     WorkBuddyAction.SIGN_IN -> {
-                        val account = workBuddySessions.signIn { url ->
+                        val expectedId = provider.workBuddyAccountId.takeUnless { addAccount }
+                        val account = workBuddySessions.signIn(expectedAccountId = expectedId) { url ->
                             try {
                                 openChatGptBrowser(url)
                             } catch (_: AiChatGptException) {
                                 throw AiWorkBuddyException(R.string.ai_workbuddy_browser_unavailable)
                             }
                         }
-                        AiProviderStore.selectWorkBuddyAccount(account.id)
+                        AiProviderStore.selectWorkBuddyAccount(account.id, refresh = true)
                         fetch = true
                     }
                     WorkBuddyAction.SIGN_OUT -> {
@@ -1951,10 +1987,10 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         val model = provider.models.firstOrNull {
             it.safeId() == modelId && it.manualModelEndpoint == configurationKey
         } ?: return
-        showAiClassicDialog(
+        requireContext().showNgConfirmationDialog(
             title = getString(R.string.ai_delete_model),
             message = getString(R.string.ai_delete_model_message, model.displayName()),
-            cancelText = getString(android.R.string.cancel),
+            confirmText = getString(R.string.delete),
             dismissBeforeConfirm = true,
             onConfirm = {
                 if (AiProviderStore.removeManualModel(provider.id, modelId, configurationKey)) {
@@ -2037,27 +2073,10 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
 
     private fun handlePurifySettingsAction(action: AiPurifySettingsAction) {
         when (action) {
-            is AiPurifySettingsAction.ParagraphAutoApplyChanged -> {
-                AiConfig.purifyAutoApply = action.enabled
+            is AiPurifySettingsAction.PreviewBeforeApplyChanged -> {
+                AiConfig.purifyPreviewBeforeApply = action.enabled
                 refreshPurifySettings()
-                refreshMain()
                 refreshModelSettings()
-            }
-            is AiPurifySettingsAction.ParagraphInterceptChanged -> {
-                AiConfig.purifyExceptionIntercept = action.enabled
-                refreshPurifySettings()
-                refreshMain()
-            }
-            is AiPurifySettingsAction.ChapterAutoApplyChanged -> {
-                AiConfig.purifyChapterAutoApply = action.enabled
-                refreshPurifySettings()
-                refreshMain()
-                refreshModelSettings()
-            }
-            is AiPurifySettingsAction.ChapterInterceptChanged -> {
-                AiConfig.purifyChapterExceptionIntercept = action.enabled
-                refreshPurifySettings()
-                refreshMain()
             }
             is AiPurifySettingsAction.ChapterRuleTypeChanged -> {
                 when (action.type) {
@@ -2250,6 +2269,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
                             NgStatusTagSpec(
                                 text = getString(R.string.ai_prompt_custom),
                                 variant = NgStatusTagVariant.SUCCESS,
+                                highContrastTextAtNight = true,
                                 style = NgStatusTagStyle.COMPACT,
                             )
                         )
@@ -2410,7 +2430,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         }
         dialog.setContentView(composeView)
         dialog.show()
-        dialog.applyNgWindow()
+        dialog.applyNgWindow(marginDp = NG_ACTION_DIALOG_MARGIN_DP)
     }
 
     private fun showAiClassicDialog(
@@ -2449,7 +2469,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         dialog.setContentView(composeView)
         dialog.setCanceledOnTouchOutside(true)
         dialog.show()
-        dialog.applyNgWindow()
+        dialog.applyNgWindow(marginDp = NG_ACTION_DIALOG_MARGIN_DP)
     }
 
     private fun importSkillFromUri(uri: Uri) {
@@ -2548,11 +2568,10 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
                 .show()
             return
         }
-        showAiClassicDialog(
+        requireContext().showNgConfirmationDialog(
             title = getString(R.string.ai_skill_delete_title),
             message = getString(R.string.ai_skill_delete_message, skill.name),
-            cancelText = getString(android.R.string.cancel),
-            confirmText = getString(android.R.string.ok),
+            confirmText = getString(R.string.delete),
             onConfirm = {
                 if (AiSkillRegistry.deleteSkill(skill.id)) {
                     Toast.makeText(requireContext(), R.string.ai_skill_delete_done, Toast.LENGTH_SHORT)
@@ -2565,13 +2584,8 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
 
     private fun refreshPurifySettings() {
         purifySettingsScreenState = AiPurifySettingsScreenState(
-            paragraphAutoApply = AiConfig.purifyAutoApply,
-            paragraphAutoApplySummary = purifyAutoApplySummary(AiConfig.purifyAutoApply),
-            paragraphIntercept = AiConfig.purifyExceptionIntercept,
+            previewBeforeApply = AiConfig.purifyPreviewBeforeApply,
             paragraphLimit = AiConfig.purifyParagraphLimit.toString(),
-            chapterAutoApply = AiConfig.purifyChapterAutoApply,
-            chapterAutoApplySummary = purifyAutoApplySummary(AiConfig.purifyChapterAutoApply),
-            chapterIntercept = AiConfig.purifyChapterExceptionIntercept,
             chapterRuleTypo = AiConfig.purifyChapterRuleTypo,
             chapterRuleNoise = AiConfig.purifyChapterRuleNoise,
             chapterRuleAd = AiConfig.purifyChapterRuleAd,
@@ -2579,15 +2593,6 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
             chapterRetryCount = AiConfig.purifyChapterRetryCount.toString(),
             chapterSegmentLimit = AiConfig.purifyChapterSegmentLimit.toString(),
             chapterSampleLimit = AiConfig.purifyChapterSampleLimit.toString(),
-        )
-    }
-    private fun purifyAutoApplySummary(enabled: Boolean): String {
-        return getString(
-            if (enabled) {
-                R.string.ai_purify_auto_apply_summary_on
-            } else {
-                R.string.ai_purify_auto_apply_summary_off
-            }
         )
     }
 
@@ -2607,14 +2612,8 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
             assistantModel?.let { it.provider.assistantContextWindowLimit(it.model) },
         )
         val purifySettingsSummary = getString(
-            R.string.ai_purify_settings_summary,
-            getString(if (AiConfig.purifyAutoApply) R.string.enabled else R.string.disabled),
-            getString(if (AiConfig.purifyChapterAutoApply) R.string.enabled else R.string.disabled),
-            AiConfig.purifyParagraphLimit.toString(),
-            AiConfig.purifyChapterSegmentLimit.toString(),
-            AiConfig.purifyChapterSampleLimit.toString(),
-            AiConfig.purifyChapterConcurrencyLimit.toString(),
-            AiConfig.purifyChapterRetryCount.toString(),
+            if (AiConfig.purifyPreviewBeforeApply) R.string.ai_purify_preview_before_apply
+            else R.string.ai_purify_mode_auto,
         )
         purifyModelSettingsScreenState = AiPurifyModelSettingsScreenState(
             modelSummary = context.builtinFeatureModelSummary(AiBuiltinFeature.PURIFY, providers),
@@ -2987,13 +2986,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         dialog.setCanceledOnTouchOutside(true)
         val trace = AiScaleDialogTrace.start(traceName, dialog.window, composeView)
         trace?.snapshot("before_window_config")
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(
-                (resources.displayMetrics.widthPixels * 0.9f).toInt(),
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
+        dialog.applyNgWindow(marginDp = NG_ACTION_DIALOG_MARGIN_DP)
         trace?.snapshot("before_show")
         dialog.show()
         trace?.snapshot("show_returned")
@@ -3260,10 +3253,10 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
             onCancel()
             return
         }
-        showAiClassicDialog(
+        requireContext().showNgConfirmationDialog(
             title = getString(R.string.ai_delete_provider),
-            message = getString(R.string.sure_del_any, provider.name),
-            cancelText = getString(android.R.string.cancel),
+            message = requireContext().ngDeleteMessage(provider.name),
+            confirmText = getString(R.string.delete),
             dismissBeforeConfirm = true,
             onCancel = onCancel,
             onConfirm = {

@@ -34,6 +34,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -61,8 +62,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.os.ConfigurationCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.ui.design.components.compose.NgBookCover
+import io.legado.app.ui.design.components.compose.NgContentTypography
 import io.legado.app.ui.design.components.compose.NgIconButton
 import io.legado.app.ui.design.theme.NgTheme
 import java.time.Instant
@@ -258,7 +263,12 @@ internal fun HomeUpdatesRefreshButton(
         Icon(Icons.Outlined.Refresh, label, modifier = Modifier.size(20.dp), tint = primary)
     }
     val glyph: @Composable () -> Unit = {
-        if (state.checking && interactive) {
+        // ViewPager retains STARTED pages and their last checking state while off screen.
+        val animate = if (state.checking && interactive) {
+            val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+            lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+        } else false
+        if (animate) {
             Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(14.dp).semantics { contentDescription = label },
                     color = primary, strokeWidth = 1.6.dp)
@@ -324,8 +334,12 @@ private fun homeUpdatesBookGeometry(small: Boolean, itemWidth: Dp) = HomeUpdates
 private fun homeUpdatesTextMetrics(books: List<HomeUpdateBook>, width: Dp, small: Boolean): HomeUpdatesTextMetrics {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val nameStyle = LocalTextStyle.current.copy(fontSize = if (small) 10.sp else 11.sp,
-        lineHeight = if (small) 12.sp else 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+    val nameStyle = LocalTextStyle.current.copy(
+        fontSize = if (small) 10.sp else 11.sp,
+        lineHeight = if (small) 12.sp else 14.sp,
+        fontWeight = FontWeight(NgTheme.typography.contentNameWeight),
+        letterSpacing = 0.sp,
+    )
     val countStyle = LocalTextStyle.current.copy(fontSize = if (small) 9.sp else 10.sp,
         lineHeight = if (small) 12.sp else 14.sp, letterSpacing = 0.sp)
     val labels = books.map { homeUpdatesChapterCountLabel(it.updatedChapterCount) }
@@ -386,7 +400,7 @@ private fun HomeUpdatesSmallBooks(
             Text(stringResource(R.string.home_updates_page,
                 homeUpdatesClampedPage(pager?.currentPage ?: 0, books.size) + 1, pages),
                 modifier = Modifier.padding(top = 4.dp), color = secondary,
-                fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1)
+                style = NgContentTypography.smallSummary, maxLines = 1)
         }
     }
 }

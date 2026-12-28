@@ -7,11 +7,14 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import io.legado.app.data.entities.BookCharacter
 import io.legado.app.data.entities.BookCharacterProfile
 import io.legado.app.data.entities.BookCharacterTtsBinding
 import io.legado.app.data.entities.BookTtsCastRole
 import io.legado.app.data.entities.BookTtsCastRoleContribution
+import io.legado.app.data.entities.BookTtsVoiceChapter
+import io.legado.app.data.entities.BookTtsVoiceEvent
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import kotlinx.coroutines.flow.Flow
@@ -34,11 +37,89 @@ interface BookCharacterDao {
     @Query("select * from bookCharacters where workKey = :workKey order by sortOrder asc, id asc")
     fun flowCharacters(workKey: String): Flow<List<BookCharacter>>
 
-    @Query("select * from bookCharacterTtsBindings where workKey = :workKey")
+    @Query("select * from bookCharacterTtsBindings where workKey = :workKey and archived = ''")
     fun getTtsBindings(workKey: String): List<BookCharacterTtsBinding>
 
-    @Query("select * from bookCharacterTtsBindings where workKey = :workKey")
+    @Query("SELECT * FROM bookCharacterTtsBindings WHERE workKey = :workKey AND archived != '' AND targetType = 'cast_role'")
+    fun previousTtsBindings(workKey: String): List<BookCharacterTtsBinding>
+
+    @Query("select * from bookCharacterTtsBindings where workKey = :workKey and archived = ''")
     fun flowTtsBindings(workKey: String): Flow<List<BookCharacterTtsBinding>>
+
+    @Query("SELECT * FROM bookTtsVoiceChapters WHERE bookUrl = :bookUrl AND chapterIndex = :index")
+    fun voiceChapter(bookUrl: String, index: Int): BookTtsVoiceChapter?
+
+    @Query("""
+        SELECT * FROM bookTtsVoiceChapters WHERE bookUrl = :bookUrl AND chapterIndex < :index AND sourceHash LIKE 'facts2:%'
+        ORDER BY chapterIndex DESC LIMIT 1
+    """)
+    fun precedingVoiceChapter(bookUrl: String, index: Int): BookTtsVoiceChapter?
+
+    @Query("""
+        SELECT e.* FROM bookTtsVoiceEvents e
+        JOIN bookTtsVoiceChapters c ON c.bookUrl = e.bookUrl AND c.chapterIndex = e.chapterIndex
+        WHERE e.bookUrl = :bookUrl AND e.chapterIndex < :index AND e.endParagraph IS NULL AND c.sourceHash LIKE 'facts2:%' AND e.chapterIndex = (
+            SELECT MAX(prev.chapterIndex) FROM bookTtsVoiceEvents prev
+            JOIN bookTtsVoiceChapters pc ON pc.bookUrl = prev.bookUrl AND pc.chapterIndex = prev.chapterIndex
+            WHERE pc.sourceHash LIKE 'facts2:%' AND prev.bookUrl = :bookUrl AND prev.roleId = e.roleId
+            AND prev.endParagraph IS NULL AND prev.chapterIndex < :index
+        ) ORDER BY e.paragraph, e.startOffset
+    """)
+    fun precedingVoiceEvents(bookUrl: String, index: Int): List<BookTtsVoiceEvent>
+
+    @Query("SELECT * FROM bookTtsVoiceEvents WHERE bookUrl = :bookUrl AND chapterIndex = :index ORDER BY paragraph, startOffset")
+    fun voiceEvents(bookUrl: String, index: Int): List<BookTtsVoiceEvent>
+
+    // 只在新旧阶段协议交界处恢复旧版提前关闭的复核，不跨书源、章节替换或断档。
+    @Query("""
+        SELECT c.* FROM bookTtsVoiceChapters c
+        JOIN chapters b ON b.bookUrl = c.bookUrl AND b.url = c.chapterUrl AND b.[index] = c.chapterIndex
+        WHERE c.bookUrl = :bookUrl AND c.workKey = :workKey AND c.chapterIndex < :before
+          AND c.sourceHash LIKE 'facts2:maturity1:%'
+        ORDER BY c.chapterIndex DESC
+    """)
+    fun legacyVoiceReviews(bookUrl: String, workKey: String, before: Int): List<BookTtsVoiceChapter>
+
+    // 每个书源只取得最新可信的原声参考快照，不读取整本书所有阶段时间线。
+    @Query("""
+        SELECT c.memo FROM bookTtsVoiceChapters c
+        JOIN (
+            SELECT bookUrl, MAX(chapterIndex) AS latestIndex FROM bookTtsVoiceChapters
+            WHERE workKey = :workKey AND sourceHash LIKE 'facts2:%'
+            GROUP BY bookUrl
+        ) latest ON latest.bookUrl = c.bookUrl AND latest.latestIndex = c.chapterIndex
+        WHERE c.workKey = :workKey AND c.sourceHash LIKE 'facts2:%'
+    """)
+    fun flowOriginalVoiceMemos(workKey: String): Flow<List<String>>
+
+    data class ActiveVoiceStage(val roleId: Long, val band: String)
+
+    // Only stages referenced by the current trustworthy timeline are active. Legacy binding rows remain for reuse.
+    @Query("""
+        SELECT DISTINCT e.roleId, e.band FROM bookTtsVoiceEvents e
+        JOIN bookTtsVoiceChapters c ON c.bookUrl = e.bookUrl AND c.chapterIndex = e.chapterIndex
+        WHERE c.workKey = :workKey AND c.sourceHash LIKE 'facts2:%' AND e.band != 'base'
+    """)
+    fun activeVoiceStages(workKey: String): List<ActiveVoiceStage>
+
+    @Query("""
+        SELECT DISTINCT e.roleId, e.band FROM bookTtsVoiceEvents e
+        JOIN bookTtsVoiceChapters c ON c.bookUrl = e.bookUrl AND c.chapterIndex = e.chapterIndex
+        WHERE c.workKey = :workKey AND c.sourceHash LIKE 'facts2:%' AND e.band != 'base'
+    """)
+    fun flowActiveVoiceStages(workKey: String): Flow<List<ActiveVoiceStage>>
+
+    @Insert
+    fun insertVoiceChapter(chapter: BookTtsVoiceChapter)
+
+    @Insert
+    fun insertVoiceEvents(events: List<BookTtsVoiceEvent>)
+
+    @Query("DELETE FROM bookTtsVoiceChapters WHERE bookUrl = :bookUrl AND chapterIndex >= :fromChapter")
+    fun invalidateVoiceChapters(bookUrl: String, fromChapter: Int)
+
+    @Query("UPDATE OR IGNORE bookTtsVoiceEvents SET roleId = :targetId WHERE roleId = :sourceId")
+    fun moveVoiceEvents(sourceId: Long, targetId: Long)
 
     @Query("select * from bookTtsCastRoles where workKey = :workKey order by occurrenceCount desc, id asc")
     fun getTtsCastRoles(workKey: String): List<BookTtsCastRole>
@@ -64,7 +145,7 @@ interface BookCharacterDao {
     @Query("select portraitAlbumJson from bookCharacters where portraitAlbumJson is not null and instr(portraitAlbumJson, :uri) > 0")
     fun albumsMentioningPortrait(uri: String): List<String>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun insertProfile(profile: BookCharacterProfile)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -82,7 +163,7 @@ interface BookCharacterDao {
     @Update
     fun updateCharacters(vararg characters: BookCharacter)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun upsertTtsBinding(binding: BookCharacterTtsBinding)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -133,10 +214,16 @@ interface BookCharacterDao {
     @Delete
     fun deleteTtsCastRole(role: BookTtsCastRole)
 
-    @Query("delete from bookCharacterTtsBindings where workKey = :workKey and targetType = :targetType and targetId = :targetId and engineId = :engineId")
-    fun deleteTtsBinding(workKey: String, targetType: String, targetId: Long, engineId: String)
+    @Query("""
+        DELETE FROM bookCharacterTtsBindings WHERE workKey = :workKey AND targetType = :targetType
+        AND targetId = :targetId AND engineId = :engineId AND slot = :slot AND archived = ''
+    """)
+    fun deleteTtsBinding(
+        workKey: String, targetType: String, targetId: Long, engineId: String,
+        slot: String = BookCharacterTtsBinding.Slot.ALL
+    )
 
-    @Query("delete from bookCharacterTtsBindings where workKey = :workKey and targetType = :targetType and targetId = :targetId")
+    @Query("delete from bookCharacterTtsBindings where workKey = :workKey and targetType = :targetType and targetId = :targetId and archived = ''")
     fun deleteTtsBindings(workKey: String, targetType: String, targetId: Long)
 
     @Query("update bookTtsCastRoles set ignored = 1, updatedAt = :updatedAt where id = :roleId")

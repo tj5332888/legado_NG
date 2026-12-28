@@ -50,6 +50,7 @@ import io.legado.app.ui.design.components.compose.NgFloatingTabSpec
 import io.legado.app.ui.design.components.compose.NgFloatingToolbarActionButton
 import io.legado.app.ui.design.components.compose.NgSlider
 import io.legado.app.ui.design.components.compose.NgSliderVariant
+import io.legado.app.ui.design.components.compose.ngListCardBackground
 import io.legado.app.ui.design.theme.NgTheme
 import kotlin.math.roundToInt
 
@@ -87,6 +88,7 @@ internal data class TtsVoiceParamPanelState(
 @Composable
 internal fun TtsEngineVoiceControlsScreen(
     state: TtsEngineVoiceControlsState,
+    viewMode: TtsVoiceViewMode,
     paramPanelState: TtsVoiceParamPanelState,
     paramPanelExpanded: Boolean,
     onBack: () -> Unit,
@@ -120,6 +122,7 @@ internal fun TtsEngineVoiceControlsScreen(
 
         TtsVoiceFloatingTopBar(
             query = state.query,
+            viewMode = viewMode,
             paramPanelState = paramPanelState,
             paramPanelExpanded = paramPanelExpanded,
             canToggleAll = state.canToggleAll,
@@ -155,6 +158,7 @@ internal fun TtsEngineVoiceControlsScreen(
 @Composable
 private fun TtsVoiceFloatingTopBar(
     query: String,
+    viewMode: TtsVoiceViewMode,
     paramPanelState: TtsVoiceParamPanelState,
     paramPanelExpanded: Boolean,
     canToggleAll: Boolean,
@@ -196,25 +200,27 @@ private fun TtsVoiceFloatingTopBar(
             hint = stringResource(R.string.tts_search_voice),
             onBack = onBack,
         ) {
+            NgFloatingToolbarActionButton(
+                iconRes = R.drawable.ic_tts_params_grid,
+                contentDescription = stringResource(R.string.tts_voice_params),
+                tint = if (paramsActive) Color(NgTheme.colors.primary) else actionColor,
+                onClick = onOpenParams,
+            )
+            Spacer(Modifier.width(2.dp))
+            TtsVoiceViewButton(viewMode, actionColor)
+            if (canToggleAll) {
+                Spacer(Modifier.width(2.dp))
                 NgFloatingToolbarActionButton(
-                    iconRes = R.drawable.ic_tts_params_grid,
-                    contentDescription = stringResource(R.string.tts_voice_params),
-                    tint = if (paramsActive) Color(NgTheme.colors.primary) else actionColor,
-                    onClick = onOpenParams,
+                    iconRes = if (allEnabled) {
+                        R.drawable.ic_block_outline
+                    } else {
+                        R.drawable.ic_check_circle_outline
+                    },
+                    contentDescription = toggleAllTitle,
+                    tint = actionColor,
+                    onClick = onToggleAll,
                 )
-                if (canToggleAll) {
-                    Spacer(Modifier.width(2.dp))
-                    NgFloatingToolbarActionButton(
-                        iconRes = if (allEnabled) {
-                            R.drawable.ic_block_outline
-                        } else {
-                            R.drawable.ic_check_circle_outline
-                        },
-                        contentDescription = toggleAllTitle,
-                        tint = actionColor,
-                        onClick = onToggleAll,
-                    )
-                }
+            }
         }
         if (paramPanelExpanded && anchorWidthPx > 0 && anchorHeightPx > 0) {
             Popup(
@@ -256,7 +262,7 @@ private fun TtsSystemVoiceParamsPanel(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(colorResource(R.color.ng_surface))
+            .ngListCardBackground(colorResource(R.color.ng_content_card_surface))
             .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
         TtsSystemVoiceParamRow(
@@ -324,7 +330,7 @@ internal fun TtsVoiceParamPopupContent(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(30.dp))
-            .background(colorResource(R.color.ng_surface))
+            .ngListCardBackground(colorResource(R.color.ng_content_card_surface))
             .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
         TtsSynthesisParamsSliderPanel(

@@ -191,6 +191,7 @@ private fun SearchResultControls(
                 .padding(start = 36.dp, top = 8.dp, end = 36.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
+            liquidCornerRadius = 12.dp,
             style = readFloatingGlassStyle(),
         ) {
             Row(
@@ -225,7 +226,7 @@ private fun SearchResultControls(
                         } ?: stringResource(R.string.search_content),
                         color = contentColor,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -267,6 +268,7 @@ private fun SearchResultControls(
                 .padding(horizontal = 28.dp, vertical = 8.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
+            liquidCornerRadius = 12.dp,
             style = readFloatingGlassStyle(),
         ) {
             Row(

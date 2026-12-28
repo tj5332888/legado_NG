@@ -54,7 +54,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import com.dirror.lyricviewx.LyricViewX
 import com.dirror.lyricviewx.OnPlayClickListener
 import io.legado.app.R
@@ -62,6 +61,8 @@ import io.legado.app.help.config.ListeningMotionEffect
 import io.legado.app.help.config.ListeningMotionSettings
 import io.legado.app.help.config.ReadAloudPlayerDisplaySettings
 import io.legado.app.model.AudioPlay
+import io.legado.app.ui.book.group.TrialShelfContent
+import io.legado.app.ui.book.group.TrialShelfPrompt
 import io.legado.app.ui.book.listen.ListeningCoverArtwork
 import io.legado.app.ui.book.listen.ListeningCoverTheme
 import io.legado.app.ui.book.read.aloud.ListeningBgmEntry
@@ -73,9 +74,8 @@ import io.legado.app.ui.book.read.aloud.ReadAloudEffectPackageBackground
 import io.legado.app.ui.book.read.aloud.ReadAloudFireMotionBackground
 import io.legado.app.ui.book.read.aloud.ReadAloudFluidMotionBackground
 import io.legado.app.ui.book.read.aloud.ReadAloudProgressSlider
-import io.legado.app.ui.design.components.NgButtonVariant
-import io.legado.app.ui.design.components.NgDialogVariant
-import io.legado.app.ui.design.components.compose.NgButton
+import io.legado.app.ui.design.components.compose.NgActionDialogWindow
+import io.legado.app.ui.design.components.compose.NgContentTypography
 import io.legado.app.ui.design.components.compose.NgDialog
 import io.legado.app.ui.design.theme.NgAppTheme
 import io.legado.app.ui.design.theme.NgTheme
@@ -107,7 +107,7 @@ internal data class AudioPlayerUiState(
     val playMode: AudioPlay.PlayMode = AudioPlay.PlayMode.LIST_END_STOP,
     val canPrevious: Boolean = false,
     val canNext: Boolean = false,
-    val showExitConfirmation: Boolean = false,
+    val shelfPrompt: TrialShelfPrompt? = null,
     val motionSettings: ListeningMotionSettings = ListeningMotionSettings(),
     val displaySettings: ReadAloudPlayerDisplaySettings = ReadAloudPlayerDisplaySettings(),
 )
@@ -132,7 +132,7 @@ internal sealed interface AudioPlayerAction {
     data object SeekFinished : AudioPlayerAction
     data class SeekFromLyric(val position: Int) : AudioPlayerAction
     data object ExitDialogDismiss : AudioPlayerAction
-    data object AddToShelf : AudioPlayerAction
+    data class AddToShelf(val groups: Long) : AudioPlayerAction
     data object DiscardAndExit : AudioPlayerAction
 }
 
@@ -181,11 +181,11 @@ internal fun AudioPlayScreen(
             onClose = { onAction(AudioPlayerAction.Close) },
             onOpenBgm = { onAction(AudioPlayerAction.BackgroundMusic) },
         )
-        if (state.showExitConfirmation) {
+        state.shelfPrompt?.let { prompt ->
             AudioExitConfirmationDialog(
-                bookName = state.bookName,
+                prompt = prompt,
                 onDismiss = { onAction(AudioPlayerAction.ExitDialogDismiss) },
-                onAddToShelf = { onAction(AudioPlayerAction.AddToShelf) },
+                onAddToShelf = { onAction(AudioPlayerAction.AddToShelf(it)) },
                 onDiscard = { onAction(AudioPlayerAction.DiscardAndExit) },
             )
         }
@@ -345,7 +345,7 @@ private fun AudioCoverPage(
                 color = Color(NgTheme.colors.onSurface),
                 fontSize = 20.sp,
                 lineHeight = 25.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -558,7 +558,7 @@ private fun AudioQuickActions(
                             painter = painterResource(item.iconRes),
                             contentDescription = item.label,
                             tint = Color(NgTheme.colors.onSurface).copy(alpha = 0.78f),
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(if (item.iconRes == R.drawable.ic_more_horiz) 20.dp else 21.dp),
                         )
                     }
                 }
@@ -712,7 +712,7 @@ private fun AudioDockAction(
             text = label,
             modifier = Modifier.padding(start = 4.dp),
             color = Color(NgTheme.colors.onSurface).copy(alpha = 0.78f),
-            fontSize = 10.sp,
+            style = NgContentTypography.smallSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -824,10 +824,10 @@ private fun AudioLyricView(
 }
 
 @Composable
-private fun AudioExitConfirmationDialog(
-    bookName: String,
+internal fun AudioExitConfirmationDialog(
+    prompt: TrialShelfPrompt,
     onDismiss: () -> Unit,
-    onAddToShelf: () -> Unit,
+    onAddToShelf: (Long) -> Unit,
     onDiscard: () -> Unit,
 ) {
     val playerSnapshot = NgTheme.snapshot
@@ -837,38 +837,12 @@ private fun AudioExitConfirmationDialog(
         if (isNightMode) playerSnapshot else ListeningCoverTheme.drawerSnapshot(playerSnapshot)
     }
     NgAppTheme(snapshot = dialogSnapshot, updateSystemBars = false) {
-        Dialog(onDismissRequest = onDismiss) {
-            NgDialog(
-                title = stringResource(R.string.add_to_bookshelf),
-                variant = NgDialogVariant.CONFIRMATION,
-                actions = {
-                    NgButton(
-                        onClick = onDiscard,
-                        modifier = Modifier
-                            .width(84.dp)
-                            .height(42.dp),
-                        variant = NgButtonVariant.OUTLINE,
-                    ) {
-                        Text(stringResource(R.string.no), fontSize = 15.sp)
-                    }
-                    NgButton(
-                        onClick = onAddToShelf,
-                        modifier = Modifier
-                            .width(84.dp)
-                            .height(42.dp),
-                    ) {
-                        Text(stringResource(R.string.ok), fontSize = 15.sp)
-                    }
-                },
-            ) {
-                Text(
-                    text = stringResource(R.string.check_add_bookshelf, bookName),
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Color(NgTheme.colors.onSurfaceVariant),
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp,
-                )
-            }
+        NgActionDialogWindow(onDismiss = onDismiss) {
+            TrialShelfContent(
+                prompt = prompt,
+                onAdd = onAddToShelf,
+                onDiscard = onDiscard,
+            )
         }
     }
 }

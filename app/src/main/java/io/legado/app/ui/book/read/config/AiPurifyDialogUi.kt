@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,11 +68,13 @@ import io.legado.app.R
 import io.legado.app.ui.book.character.readerCharacterHeaderAccentColor
 import io.legado.app.ui.book.character.readerCharacterHeaderActionContainerColor
 import io.legado.app.ui.config.NgThemeSheetActionButton
+import io.legado.app.ui.design.components.compose.NgLongDrawerHeaderTitleStyle
 import io.legado.app.ui.design.components.compose.NgBottomDrawerSurface
 import io.legado.app.ui.design.components.compose.NgDrawerContentCardStyle
 import io.legado.app.ui.design.components.compose.NgFormGroupDivider
 import io.legado.app.ui.design.components.compose.NgFormPanel
 import io.legado.app.ui.design.components.compose.NgLongDrawerHeader
+import io.legado.app.ui.design.components.compose.NgDrawerHeaderPill
 import io.legado.app.ui.design.components.compose.NgLongDrawerHeaderVariant
 import io.legado.app.ui.design.components.compose.NgSliderStepButton
 import io.legado.app.ui.design.theme.NgTheme
@@ -112,7 +115,6 @@ internal data class AiPurifyResultUi(
     val cleanedCount: Int,
     val rules: List<AiPurifyRuleUi> = emptyList(),
     val paragraph: AiPurifyParagraphUi? = null,
-    val autoApply: Boolean = false,
     val chapterFailureMessage: String? = null,
     val apply: suspend (Set<String>) -> Unit,
 ) {
@@ -138,6 +140,7 @@ internal fun AiPurifyRangeDrawer(
     options: AiPurifyRangeOptions,
     onStart: (IntRange) -> Unit,
     onClose: () -> Unit,
+    onRecent: (() -> Unit)? = null,
 ) {
     var custom by rememberSaveable { mutableStateOf(false) }
     var startText by rememberSaveable { mutableStateOf(options.currentChapter.toString()) }
@@ -163,6 +166,7 @@ internal fun AiPurifyRangeDrawer(
     val focus = LocalFocusManager.current
     AiPurifyDrawer(
         title = stringResource(R.string.ai_purify_chapter),
+        titleStyle = NgLongDrawerHeaderTitleStyle.READER_COMPACT,
         leading = {
             AiPurifyRoundAction(R.drawable.ic_baseline_close, stringResource(R.string.cancel), onClose)
         },
@@ -218,6 +222,10 @@ internal fun AiPurifyRangeDrawer(
                         )
                     }
                 }
+            }
+            if (onRecent != null) {
+                Spacer(Modifier.height(8.dp))
+                AiPurifyHeaderPill(stringResource(R.string.ai_purify_last_changes), onClick = onRecent)
             }
         }
     }
@@ -433,7 +441,6 @@ internal fun AiPurifyProgressDrawer(
 @Composable
 internal fun AiPurifyDetailsDrawer(
     run: AiPurifyRunUi,
-    matchBookSource: Boolean,
     onBack: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -446,7 +453,7 @@ internal fun AiPurifyDetailsDrawer(
         },
     ) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            AiPurifySummaryCard(run, matchBookSource = matchBookSource)
+            AiPurifySummaryCard(run)
         }
     }
 }
@@ -454,7 +461,6 @@ internal fun AiPurifyDetailsDrawer(
 @Composable
 internal fun AiPurifySummaryCard(
     run: AiPurifyRunUi,
-    matchBookSource: Boolean = false,
     reviewing: Boolean = false,
     selectedRuleCount: Int? = null,
 ) {
@@ -509,10 +515,7 @@ internal fun AiPurifySummaryCard(
             if (!reviewing && result.ruleCount > 0) {
                 AiPurifyInfoRow(
                     R.drawable.ic_ai_locate_selected, stringResource(R.string.ai_purify_drawer_scope),
-                    stringResource(
-                        if (matchBookSource) R.string.ai_purify_drawer_scope_source
-                        else R.string.ai_purify_drawer_scope_book,
-                    ),
+                    stringResource(R.string.ai_purify_drawer_scope_selected),
                 )
             }
             result.chapterFailureMessage?.let {
@@ -572,6 +575,7 @@ internal fun AiPurifyDrawer(
     back: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    titleStyle: NgLongDrawerHeaderTitleStyle = NgLongDrawerHeaderTitleStyle.STANDARD,
     content: @Composable () -> Unit,
 ) {
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.91f).dp
@@ -585,6 +589,7 @@ internal fun AiPurifyDrawer(
         ) {
             NgLongDrawerHeader(
                 title = title, centerTitle = true, titleFontWeight = FontWeight.Normal,
+                titleStyle = titleStyle,
                 variant = NgLongDrawerHeaderVariant.ROUND_ACTIONS_TRAILING_GROUP,
                 centeredTrailingContent = trailing,
                 navigationContent = leading ?: if (onNavigate == null) null else {
@@ -636,19 +641,12 @@ private fun AiPurifyHeaderPill(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val color = readerCharacterHeaderActionContainerColor()
-    Box(
-        Modifier.heightIn(min = 44.dp).clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.heightIn(min = 34.dp)
-                .background(color.copy(alpha = color.alpha * if (enabled) 1f else 0.45f), CircleShape)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) { content() }
-    }
+    NgDrawerHeaderPill(
+        containerColor = readerCharacterHeaderActionContainerColor(),
+        enabled = enabled,
+        onClick = onClick,
+        content = content,
+    )
 }
 
 @Composable

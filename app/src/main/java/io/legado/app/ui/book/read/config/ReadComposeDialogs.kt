@@ -14,11 +14,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -42,19 +39,21 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import io.legado.app.R
 import io.legado.app.ui.book.read.ReadDrawerStyle
-import io.legado.app.ui.design.components.NgButtonVariant
-import io.legado.app.ui.design.components.compose.NgFormActionButton
+import io.legado.app.ui.book.read.readFloatingGlassStyle
+import io.legado.app.ui.design.components.compose.NgConfirmationContent
+import io.legado.app.ui.design.components.compose.NgMessageContent
 import io.legado.app.ui.design.theme.NgAppTheme
 import io.legado.app.ui.design.theme.NgTheme
 import io.legado.app.ui.design.theme.NgThemeSnapshot
 import io.legado.app.ui.widget.dialog.applyNgWindow
+import io.legado.app.ui.design.components.compose.NgStablePanelHost
 
 internal fun showReadComposeDialog(
     context: Context,
@@ -80,7 +79,16 @@ internal fun showReadComposeDialog(
                     snapshot = themeSnapshot,
                     updateSystemBars = false,
                 ) {
-                    content(dialog::dismiss)
+                    if (bottomAligned && !fullScreen) {
+                        NgStablePanelHost(
+                            alignment = Alignment.BottomCenter,
+                            onOutsideTap = if (cancelOnTouchOutside) dialog::cancel else null,
+                        ) {
+                            content(dialog::dismiss)
+                        }
+                    } else {
+                        content(dialog::dismiss)
+                    }
                 }
             }
         }
@@ -119,10 +127,36 @@ internal fun showReadComposeDialog(
             setGravity(Gravity.BOTTOM)
             decorView.setPadding(0, 0, 0, 0)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
     }
     return dialog
+}
+
+/** 复用阅读窗口的配色、遮罩和关闭顺序，普通删除和放弃编辑共用 NG 确认内容。 */
+internal fun showReadActionConfirmation(
+    context: Context,
+    title: String,
+    message: String,
+    confirmLabel: String = context.getString(R.string.delete),
+    cancelLabel: String = context.getString(R.string.cancel),
+    themeSnapshot: NgThemeSnapshot = ReadDrawerStyle.themeSnapshot(context),
+    onConfirm: () -> Unit,
+) {
+    showReadComposeDialog(context = context, themeSnapshot = themeSnapshot) { dismiss ->
+        NgConfirmationContent(
+            title = title,
+            message = message,
+            confirmText = confirmLabel,
+            cancelText = cancelLabel,
+            style = readFloatingGlassStyle(),
+            onCancel = dismiss,
+            onConfirm = {
+                dismiss()
+                onConfirm()
+            },
+        )
+    }
 }
 
 internal fun showReadConfirmDialog(
@@ -174,53 +208,16 @@ internal fun ReadConfirmDialogContent(
     onConfirm: () -> Unit,
     onCancel: (() -> Unit)? = null,
 ) {
-    ReadConfigDialogSurface(
-        contentPadding = PaddingValues(
-            start = 20.dp,
-            top = 20.dp,
-            end = 20.dp,
-            bottom = 16.dp,
-        ),
-    ) {
-        ReadConfigDialogTitle(title)
-        message?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                text = it,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp, bottom = 4.dp),
-                color = Color(NgTheme.colors.onSurfaceVariant),
-                style = TextStyle(
-                    fontFamily = NgTheme.fontFamily,
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                ),
-                textAlign = TextAlign.Start,
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = if (message.isNullOrBlank()) 18.dp else 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            cancelLabel?.let {
-                NgFormActionButton(
-                    text = it,
-                    onClick = { onCancel?.invoke() },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            NgFormActionButton(
-                text = confirmLabel,
-                onClick = onConfirm,
-                modifier = Modifier.weight(1f),
-                variant = NgButtonVariant.PRIMARY,
-            )
-        }
-    }
+    NgMessageContent(
+        title = title,
+        message = message,
+        confirmText = confirmLabel,
+        onConfirm = onConfirm,
+        cancelText = cancelLabel,
+        onCancel = { onCancel?.invoke() },
+        centered = cancelLabel != null,
+        style = readFloatingGlassStyle(),
+    )
 }
 
 @Composable

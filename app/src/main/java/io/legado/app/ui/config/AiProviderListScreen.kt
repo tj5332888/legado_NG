@@ -30,6 +30,7 @@ import io.legado.app.ui.design.components.NgStatusTagVariant
 import io.legado.app.ui.design.components.compose.NgExpandableActionMenu
 import io.legado.app.ui.design.components.compose.NgExpandableActionMenuItem
 import io.legado.app.ui.design.components.compose.NgExpandableActionMenuVariant
+import io.legado.app.ui.design.components.compose.NgExpandableActionMenuWidthVariant
 import io.legado.app.ui.design.components.compose.NgFloatingSearchToolbar
 import io.legado.app.ui.design.components.compose.NgFloatingToolbarActionButton
 import io.legado.app.ui.design.components.compose.NgListState
@@ -37,7 +38,6 @@ import io.legado.app.ui.design.components.compose.NgListStateContent
 import io.legado.app.ui.design.components.compose.NgManagementTrailingIcon
 import io.legado.app.ui.design.components.compose.NgPopupToggleState
 import io.legado.app.ui.design.components.compose.NgPullRefreshBox
-import io.legado.app.ui.design.components.compose.NgPullRefreshIndicatorVariant
 import io.legado.app.ui.design.components.compose.NgSwipeToDelete
 import io.legado.app.ui.design.components.compose.ngDraggedItem
 import io.legado.app.ui.design.components.compose.ngReorderHandle
@@ -120,7 +120,6 @@ internal fun AiProviderListScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            indicatorVariant = NgPullRefreshIndicatorVariant.SINGLE_SPINNER,
         ) {
             NgListStateContent(
                 state = state.listState,
@@ -227,16 +226,19 @@ private fun AiProviderFloatingTopBar(
                 itemId = PROVIDER_MENU_ADD_OPENAI,
                 titleRes = R.string.ai_add_provider_openai,
                 iconRes = R.drawable.ic_provider_openai,
+                leadingIconSize = 17.dp,
             ),
             NgExpandableActionMenuItem(
                 itemId = PROVIDER_MENU_ADD_CLAUDE,
                 titleRes = R.string.ai_add_provider_anthropic,
                 iconRes = R.drawable.ic_model_anthropic,
+                leadingIconSize = 16.dp,
             ),
             NgExpandableActionMenuItem(
                 itemId = PROVIDER_MENU_SHOW_DISABLED,
                 titleRes = R.string.show_disabled_items,
-                iconRes = R.drawable.ic_visibility,
+                iconRes = R.drawable.ic_menu_tabler_eye,
+                reserveIndicatorSpace = true,
                 checked = state.showDisabled,
                 dividerBefore = true,
             ),
@@ -264,6 +266,7 @@ private fun AiProviderFloatingTopBar(
                 variant = NgExpandableActionMenuVariant.SIDE_SLIDE,
                 menuContainerColor = colorResource(R.color.ng_surface_card),
                 properties = PopupProperties(focusable = true, clippingEnabled = false),
+                widthVariant = NgExpandableActionMenuWidthVariant.VISIBLE_CONTENT,
                 onItemClick = { item ->
                     menuState.close()
                     when (item.itemId) {

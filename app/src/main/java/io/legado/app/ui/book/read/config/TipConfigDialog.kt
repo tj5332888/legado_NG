@@ -44,7 +44,6 @@ import androidx.lifecycle.Lifecycle
 import io.legado.app.R
 import io.legado.app.base.BaseComposeDialogFragment
 import io.legado.app.constant.EventBus
-import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ReadTipConfig
 import io.legado.app.model.ReadBook
@@ -53,11 +52,11 @@ import io.legado.app.ui.book.read.ReadDrawerStyle
 import io.legado.app.ui.book.read.ReadFloatingAppearanceState
 import io.legado.app.ui.config.NgInlineColorPicker
 import io.legado.app.ui.book.read.ReadDrawerContentTheme
+import io.legado.app.ui.design.components.compose.NG_ACTION_DIALOG_MARGIN_DP
 import io.legado.app.ui.font.FontSelectDialog
 import io.legado.app.ui.widget.dialog.applyNgDialogWindow
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.postEvent
-import io.legado.app.utils.putPrefBoolean
 
 class TipConfigDialog : BaseComposeDialogFragment(), FontSelectDialog.CallBack {
 
@@ -133,7 +132,7 @@ class TipConfigDialog : BaseComposeDialogFragment(), FontSelectDialog.CallBack {
 
     override fun onStart() {
         super.onStart()
-        applyNgDialogWindow(marginDp = 20, dimAmount = 0.22f)
+        applyNgDialogWindow(marginDp = NG_ACTION_DIALOG_MARGIN_DP, dimAmount = 0.22f)
         dialog?.window?.apply {
             setGravity(Gravity.CENTER)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -233,7 +232,7 @@ class TipConfigDialog : BaseComposeDialogFragment(), FontSelectDialog.CallBack {
                 start = 12.dp,
                 top = 20.dp,
                 end = 12.dp,
-                bottom = 12.dp,
+                bottom = 16.dp,
             ),
         ) {
             if (activePicker == null) {
@@ -242,7 +241,7 @@ class TipConfigDialog : BaseComposeDialogFragment(), FontSelectDialog.CallBack {
                     SECTION_FOOTER -> R.string.footer
                     else -> R.string.title
                 }))
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
             }
             if (activePicker != null) {
                 val target = requireNotNull(activePicker)
@@ -260,6 +259,7 @@ class TipConfigDialog : BaseComposeDialogFragment(), FontSelectDialog.CallBack {
                         forceOpaque = true,
                         resetInContent = true,
                         compactResetAction = true,
+                        dialogTitle = true,
                         onBack = { if (directPicker) dismissAllowingStateLoss() else activePicker = null },
                         backButton = { onClick -> ReadSettingsBackButton(onClick) },
                         onColorChanged = { selected ->
@@ -299,18 +299,11 @@ class TipConfigDialog : BaseComposeDialogFragment(), FontSelectDialog.CallBack {
                                 if (isHeader) {
                                     headerEnabled = enabled
                                     ReadTipConfig.headerMode = if (enabled) 1 else 2
-                                    if (enabled && !ReadBookConfig.hideStatusBar) {
-                                        ReadBookConfig.hideStatusBar = true
-                                        putPrefBoolean(PreferKey.hideStatusBar, true)
-                                        postEvent(EventBus.UP_CONFIG, arrayListOf(0, 2))
-                                    } else {
-                                        postEvent(EventBus.UP_CONFIG, arrayListOf(2))
-                                    }
                                 } else {
                                     footerEnabled = enabled
                                     ReadTipConfig.footerMode = if (enabled) 0 else 1
-                                    postEvent(EventBus.UP_CONFIG, arrayListOf(2))
                                 }
+                                postEvent(EventBus.UP_CONFIG, arrayListOf(2))
                             },
                             position = if (isHeader) headerPosition else footerPosition,
                             onPositionChanged = {

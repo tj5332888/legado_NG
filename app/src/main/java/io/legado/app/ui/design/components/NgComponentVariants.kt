@@ -71,6 +71,7 @@ enum class NgManagementListCardVariant {
     COMPACT_GRID,
     MULTILINE_SUMMARY,
     PROVIDER_TWO_ROW,
+    TASK_COMPACT,
 }
 
 enum class NgFilterChipGroupVariant {
@@ -85,5 +86,6 @@ enum class NgFilterChipGroupVariant {
 data class NgStatusTagSpec(
     val text: CharSequence,
     val variant: NgStatusTagVariant,
-    val style: NgStatusTagStyle = NgStatusTagStyle.REGULAR
+    val style: NgStatusTagStyle = NgStatusTagStyle.REGULAR,
+    val highContrastTextAtNight: Boolean = false,
 )

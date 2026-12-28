@@ -3,7 +3,9 @@ package io.legado.app.help.tts
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -42,6 +44,29 @@ class ReadAloudAudioPreparationTest {
     @Test
     fun playablePrefix_rejectsEmptyChapter() {
         assertFalse(hasReadAloudPlayablePrefix(preparedItemCount = 0, totalItemCount = 0))
+    }
+
+    @Test
+    fun titleOnlyPrefixWaitsForFirstAudibleBodyInsteadOfStartingTwice() {
+        val required = readAloudStartupPrefixCount(listOf(0, 0, 3, 4), true)
+        assertEquals(3, required)
+        assertFalse(hasReadAloudPlayablePrefix(2, 4, required))
+        assertTrue(hasReadAloudPlayablePrefix(3, 4, required))
+        val buffer = ReadAloudStartupBuffer<String>(required)
+        assertTrue(buffer.offer(listOf("cached-title-1", "cached-title-2")).isEmpty())
+        assertEquals(2, buffer.pendingCount)
+        assertEquals(listOf("cached-title-1", "cached-title-2", "body"), buffer.offer(listOf("body")))
+        assertEquals(0, buffer.pendingCount)
+        assertEquals(listOf("next"), buffer.offer(listOf("next")))
+    }
+
+    @Test
+    fun cachedCompletePrefixAndChapterWithoutSpokenTitleDoNotWaitUnnecessarily() {
+        assertEquals(listOf(1, 2, 3), ReadAloudStartupBuffer<Int>(2).offer(listOf(1, 2, 3)))
+        assertEquals(1, readAloudStartupPrefixCount(listOf(5, 6), false))
+        assertEquals(listOf("first-body"), ReadAloudStartupBuffer<String>(1).offer(listOf("first-body")))
+        assertEquals(2, readAloudStartupPrefixCount(listOf(0, 0), true))
+        assertEquals(0, readAloudStartupPrefixCount(emptyList(), false))
     }
 
     @Test
@@ -210,7 +235,7 @@ class ReadAloudAudioPreparationTest {
         )
 
         val job = launch {
-            prepareReadAloudAudioTasks(tasks, globalConcurrency = 2) { delivered += it }
+            prepareReadAloudAudioTasks(tasks, globalConcurrency = MutableStateFlow(2)) { delivered += it }
         }
         firstAStarted.await()
         withTimeout(1_000) { bStarted.await() }
@@ -253,11 +278,90 @@ class ReadAloudAudioPreparationTest {
             task("b3", "B", 2) { prepare("B") }
         )
 
-        prepareReadAloudAudioTasks(tasks, globalConcurrency = 3)
+        prepareReadAloudAudioTasks(tasks, globalConcurrency = MutableStateFlow(3))
 
         assertEquals(3, globalPeak.get())
         assertEquals(1, peakA.get())
         assertEquals(2, peakB.get())
+    }
+
+    @Test
+    fun scheduler_followsWorkerChangesWithoutRestartingOrReorderingInFlightAudio() = runBlocking {
+        val workers = MutableStateFlow(1)
+        val started = Channel<Int>(Channel.UNLIMITED)
+        val release = List(5) { CompletableDeferred<Unit>() }
+        val firstPairDelivered = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<Int>()
+        val tasks = release.mapIndexed { index, gate ->
+            ReadAloudAudioTask(index.toString(), "shared", { limit -> limit }) {
+                started.send(index)
+                gate.await()
+                index
+            }
+        }
+        val job = launch {
+            prepareReadAloudAudioTasks(tasks, workers) {
+                delivered += it
+                if (it == 1) firstPairDelivered.complete(Unit)
+            }
+        }
+        withTimeout(2_000) {
+            assertEquals(0, started.receive())
+            assertTrue(started.tryReceive().isFailure)
+            workers.value = 3
+            assertEquals(1, started.receive())
+            assertEquals(2, started.receive())
+            assertTrue(started.tryReceive().isFailure)
+
+            workers.value = 1
+            release[1].complete(Unit)
+            release[0].complete(Unit)
+            firstPairDelivered.await()
+            // 第三条仍在途，调低后没有空闲名额。
+            assertEquals(listOf(0, 1), delivered)
+            assertTrue(started.tryReceive().isFailure)
+            release[2].complete(Unit)
+            assertEquals(3, started.receive())
+            assertTrue(started.tryReceive().isFailure)
+            release[3].complete(Unit)
+            assertEquals(4, started.receive())
+            release[4].complete(Unit)
+            job.join()
+        }
+        assertEquals(listOf(0, 1, 2, 3, 4), delivered)
+        assertEquals(0, workers.subscriptionCount.value)
+    }
+
+    @Test
+    fun scheduler_respectsEngineCapAfterIncreasingWorkers() = runBlocking {
+        val workers = MutableStateFlow(1)
+        val first = CompletableDeferred<Unit>()
+        val firstStarted = CompletableDeferred<Unit>()
+        val other = CompletableDeferred<Unit>()
+        val started = mutableListOf<String>()
+        val tasks = listOf(
+            task("a1", "limited", 1) {
+                started += "a1"
+                firstStarted.complete(Unit)
+                first.await()
+            },
+            task("a2", "limited", 1) { started += "a2" },
+            task("b1", "other", 3) {
+                started += "b1"
+                other.complete(Unit)
+                Unit
+            }
+        )
+        val job = launch { prepareReadAloudAudioTasks(tasks, workers) }
+        withTimeout(2_000) {
+            firstStarted.await()
+            workers.value = 5
+            other.await()
+            assertEquals(listOf("a1", "b1"), started)
+            first.complete(Unit)
+            job.join()
+        }
+        assertEquals(listOf("a1", "b1", "a2"), started)
     }
 
     @Test
@@ -269,7 +373,7 @@ class ReadAloudAudioPreparationTest {
             "audio"
         }
 
-        prepareReadAloudAudioTasks(listOf(duplicate, duplicate), 2) { delivered += it }
+        prepareReadAloudAudioTasks(listOf(duplicate, duplicate), MutableStateFlow(2)) { delivered += it }
 
         assertEquals(1, executions.get())
         assertEquals(listOf("audio", "audio"), delivered)
@@ -288,11 +392,13 @@ class ReadAloudAudioPreparationTest {
             }
         }
 
-        val job = launch { prepareReadAloudAudioTasks(listOf(task), 1) }
+        val workers = MutableStateFlow(1)
+        val job = launch { prepareReadAloudAudioTasks(listOf(task), workers) }
         started.await()
         job.cancelAndJoin()
 
         assertTrue(cancelled.get())
+        assertEquals(0, workers.subscriptionCount.value)
     }
 
     @Test
@@ -454,7 +560,7 @@ class ReadAloudAudioPreparationTest {
         engineKey: String,
         maxConcurrency: Int,
         prepare: suspend () -> T
-    ) = ReadAloudAudioTask(cacheKey, engineKey, maxConcurrency, prepare)
+    ) = ReadAloudAudioTask(cacheKey, engineKey, { maxConcurrency }, prepare)
 
     private fun updatePeak(peak: AtomicInteger, value: Int) {
         while (true) {

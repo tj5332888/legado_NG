@@ -12,22 +12,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,11 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,13 +48,14 @@ import io.legado.app.help.config.BookshelfCardAppearanceStore
 import io.legado.app.model.CacheBook
 import io.legado.app.model.localBook.canExtractOriginalCover
 import io.legado.app.ui.design.components.NgButtonVariant
-import io.legado.app.ui.design.components.NgDialogVariant
-import io.legado.app.ui.design.components.compose.NgButton
-import io.legado.app.ui.design.components.compose.NgDialog
-import io.legado.app.ui.design.components.compose.NgDialogTextActionButton
+import io.legado.app.ui.design.components.compose.NgActionDialogWindow
+import io.legado.app.ui.design.components.compose.NgDialogBody
+import io.legado.app.ui.design.components.compose.NgDialogPanel
+import io.legado.app.ui.design.components.compose.NgPanelAction
 import io.legado.app.ui.design.components.compose.ngSlideSelect
 import io.legado.app.ui.design.components.compose.rememberNgLazySlideSelectState
 import io.legado.app.ui.design.theme.NgTheme
+import io.legado.app.ui.widget.dialog.NgDialogProgress
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -295,12 +287,15 @@ internal fun BookshelfManageScreen(
         )
     }
     if (deleteDialogVisible) {
-        BookshelfDeleteDialog(
-            deleteOriginal = deleteOriginal,
-            onDeleteOriginalChange = onDeleteOriginalChange,
-            onDismiss = onDismissDelete,
-            onConfirm = onConfirmDelete,
-        )
+        NgActionDialogWindow(onDismiss = onDismissDelete) {
+            BookRemovalConfirmation(
+                message = stringResource(R.string.ng_remove_selected_books, selectedCount),
+                deleteOriginal = deleteOriginal,
+                onDeleteOriginalChange = onDeleteOriginalChange,
+                onDismiss = onDismissDelete,
+                onConfirm = onConfirmDelete,
+            )
+        }
     }
     if (batchChangeSourceRunning) {
         BookshelfBatchProgressDialog(
@@ -367,17 +362,15 @@ private fun BookshelfCacheMenuDialog(
     onAction: (BookshelfCacheMenuAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        NgDialog(
+    NgActionDialogWindow(onDismiss = onDismiss) {
+        NgDialogPanel(
             title = bookName,
-            variant = NgDialogVariant.CONFIRMATION,
-            actions = {
-                NgDialogTextActionButton(
+            actions = listOf(
+                NgPanelAction(
                     text = stringResource(R.string.cancel),
                     onClick = onDismiss,
-                    secondary = true,
-                )
-            },
+                ),
+            ),
         ) {
             Text(
                 text = stringResource(
@@ -490,51 +483,24 @@ private fun BookshelfCoverExtractionDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        NgDialog(
+    NgActionDialogWindow(onDismiss = onDismiss) {
+        NgDialogPanel(
             title = stringResource(R.string.update_book_cover),
-            modifier = Modifier.padding(horizontal = 20.dp).widthIn(max = 520.dp),
-            variant = NgDialogVariant.CONFIRMATION,
-            actions = {
-                NgButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.width(80.dp).height(36.dp),
-                    variant = NgButtonVariant.OUTLINE,
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    Text(stringResource(R.string.cancel), fontSize = 14.sp, lineHeight = 20.sp)
-                }
-                NgButton(
-                    onClick = onConfirm,
+            actions = listOf(
+                NgPanelAction(stringResource(R.string.cancel), onDismiss),
+                NgPanelAction(
+                    stringResource(R.string.extract_book_cover_confirm),
+                    onConfirm,
                     enabled = extractableCount > 0,
-                    modifier = Modifier.height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                ) {
-                    Text(stringResource(R.string.extract_book_cover_confirm), fontSize = 14.sp, lineHeight = 20.sp)
-                }
-            },
+                    variant = NgButtonVariant.PRIMARY,
+                ),
+            ),
         ) {
-            Column(
-                modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.extract_book_cover_description),
-                    color = Color(NgTheme.colors.onSurface),
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
-                )
-                Text(
-                    text = stringResource(R.string.extract_book_cover_selection, extractableCount, skippedCount),
-                    color = Color(NgTheme.colors.onSurface),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
+            NgDialogBody(stringResource(R.string.extract_book_cover_description))
+            NgDialogBody(
+                stringResource(R.string.extract_book_cover_selection, extractableCount, skippedCount),
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
     }
 }
@@ -550,70 +516,6 @@ private fun bookGroupNames(groups: List<BookGroup>, groupId: Long): String {
 }
 
 @Composable
-private fun BookshelfDeleteDialog(
-    deleteOriginal: Boolean,
-    onDeleteOriginalChange: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        NgDialog(
-            title = stringResource(R.string.draw),
-            variant = NgDialogVariant.CONFIRMATION,
-            actions = {
-                NgButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .width(92.dp)
-                        .height(42.dp),
-                    variant = NgButtonVariant.OUTLINE,
-                ) {
-                    Text(stringResource(R.string.cancel), fontSize = 15.sp)
-                }
-                NgButton(
-                    onClick = onConfirm,
-                    modifier = Modifier
-                        .width(92.dp)
-                        .height(42.dp),
-                    variant = NgButtonVariant.DANGER,
-                ) {
-                    Text(stringResource(R.string.delete), fontSize = 15.sp)
-                }
-            },
-        ) {
-            Text(
-                text = stringResource(R.string.sure_del),
-                modifier = Modifier.fillMaxWidth(),
-                color = Color(NgTheme.colors.onSurface),
-                fontSize = 16.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        role = Role.Checkbox,
-                        onClick = { onDeleteOriginalChange(!deleteOriginal) },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = deleteOriginal,
-                    onCheckedChange = onDeleteOriginalChange,
-                )
-                Text(
-                    text = stringResource(R.string.delete_book_file),
-                    color = Color(NgTheme.colors.onSurface),
-                    fontSize = 15.sp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun BookshelfBatchProgressDialog(
     progress: String,
     onCancel: () -> Unit,
@@ -622,34 +524,7 @@ private fun BookshelfBatchProgressDialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(dismissOnClickOutside = false),
     ) {
-        Surface(
-            color = colorResource(R.color.ng_surface_card),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                NgTheme.shapes.largeDp.dp,
-            ),
-            shadowElevation = NgTheme.effects.overlayElevationDp.dp,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(30.dp),
-                    color = Color(NgTheme.colors.primary),
-                    strokeWidth = 3.dp,
-                )
-                Text(
-                    text = progress.ifBlank {
-                        stringResource(R.string.change_source_batch)
-                    },
-                    modifier = Modifier.padding(start = 12.dp),
-                    color = Color(NgTheme.colors.onSurface),
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        NgDialogProgress(progress.ifBlank { stringResource(R.string.change_source_batch) })
     }
 }
 
@@ -659,19 +534,12 @@ private fun BookshelfExportSuccessDialog(
     onDismiss: () -> Unit,
     onCopy: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        NgDialog(
+    NgActionDialogWindow(onDismiss = onDismiss) {
+        NgDialogPanel(
             title = stringResource(R.string.export_success),
-            actions = {
-                NgButton(
-                    onClick = onCopy,
-                    modifier = Modifier
-                        .width(92.dp)
-                        .height(42.dp),
-                ) {
-                    Text(stringResource(R.string.ok), fontSize = 15.sp)
-                }
-            },
+            actions = listOf(
+                NgPanelAction(stringResource(R.string.ok), onCopy, variant = NgButtonVariant.PRIMARY),
+            ),
         ) {
             SelectionContainer {
                 Text(

@@ -21,6 +21,8 @@ import io.legado.app.utils.putPrefLong
 import io.legado.app.utils.putPrefString
 import io.legado.app.utils.removePref
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import splitties.init.appCtx
 import java.net.InetAddress
 
@@ -111,6 +113,7 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         when (key) {
+            PreferKey.readAloudWorkerCount, null -> workerCountUpdates.value = readAloudWorkerCount
             PreferKey.enableReadRecord -> ReadingRecordTracker.setEnabled(enableReadRecord)
             PreferKey.editFontScale -> editFontScale = appCtx.getPrefInt(PreferKey.editFontScale, 16)
             PreferKey.editNonPrintable -> editNonPrintable = appCtx.getPrefInt(PreferKey.editNonPrintable, 0)
@@ -377,6 +380,20 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
                 BookshelfLayoutProfilePreferences.coverRadius(mode),
                 defaults.coverRadius,
             ),
+            cover = if (mode == BookshelfLayoutMode.GRID) {
+                with(BookshelfLayoutProfilePreferences) {
+                    BookshelfCoverOptions(
+                        enabled = appCtx.getPrefBoolean(gridCover3d, defaults.cover.enabled),
+                        showTitle = appCtx.getPrefBoolean(gridSpineTitle, defaults.cover.showTitle),
+                        spineWidth = appCtx.getPrefInt(gridSpineWidth, defaults.cover.spineWidth),
+                        lighting = appCtx.getPrefBoolean(gridCoverLighting, defaults.cover.lighting),
+                        angleDegrees = appCtx.getPrefInt(gridCoverAngle, defaults.cover.angleDegrees),
+                        scrollEffect = BookshelfScrollEffect.fromValue(
+                            appCtx.getPrefInt(gridScrollEffect, defaults.cover.scrollEffect.value)
+                        ),
+                    )
+                }
+            } else defaults.cover,
             spacing = appCtx.getPrefInt(
                 BookshelfLayoutProfilePreferences.spacing(mode),
                 defaults.spacing,
@@ -417,6 +434,16 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             BookshelfLayoutProfilePreferences.coverRadius(mode),
             normalized.coverRadius,
         )
+        if (mode == BookshelfLayoutMode.GRID) {
+            with(BookshelfLayoutProfilePreferences) {
+                appCtx.putPrefBoolean(gridCover3d, normalized.cover.enabled)
+                appCtx.putPrefBoolean(gridSpineTitle, normalized.cover.showTitle)
+                appCtx.putPrefInt(gridSpineWidth, normalized.cover.spineWidth)
+                appCtx.putPrefBoolean(gridCoverLighting, normalized.cover.lighting)
+                appCtx.putPrefInt(gridCoverAngle, normalized.cover.angleDegrees)
+                appCtx.putPrefInt(gridScrollEffect, normalized.cover.scrollEffect.value)
+            }
+        }
         appCtx.putPrefInt(
             BookshelfLayoutProfilePreferences.spacing(mode),
             normalized.spacing,
@@ -806,6 +833,12 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefBoolean(PreferKey.changeSourceSameTypeOnly, value)
         }
 
+    var changeSourceFollowCurrentGroup: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.changeSourceFollowCurrentGroup, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.changeSourceFollowCurrentGroup, value)
+        }
+
     var changeSourceCheckAuthor: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.changeSourceCheckAuthor)
         set(value) {
@@ -816,36 +849,6 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         get() = appCtx.getPrefString(PreferKey.ttsEngine)
         set(value) {
             appCtx.putPrefString(PreferKey.ttsEngine, value)
-        }
-
-    var multiRoleTtsEngineId: String?
-        get() = appCtx.getPrefString(PreferKey.multiRoleTtsEngineId)
-        set(value) {
-            appCtx.putPrefString(PreferKey.multiRoleTtsEngineId, value)
-        }
-
-    var defaultNarratorTtsEngineId: String?
-        get() = appCtx.getPrefString(PreferKey.defaultNarratorTtsEngineId)
-        set(value) {
-            appCtx.putPrefString(PreferKey.defaultNarratorTtsEngineId, value)
-        }
-
-    var defaultNarratorTtsVoiceId: String?
-        get() = appCtx.getPrefString(PreferKey.defaultNarratorTtsVoiceId)
-        set(value) {
-            appCtx.putPrefString(PreferKey.defaultNarratorTtsVoiceId, value)
-        }
-
-    var defaultDialogueMaleTtsVoiceId: String?
-        get() = appCtx.getPrefString(PreferKey.defaultDialogueMaleTtsVoiceId)
-        set(value) {
-            appCtx.putPrefString(PreferKey.defaultDialogueMaleTtsVoiceId, value)
-        }
-
-    var defaultDialogueFemaleTtsVoiceId: String?
-        get() = appCtx.getPrefString(PreferKey.defaultDialogueFemaleTtsVoiceId)
-        set(value) {
-            appCtx.putPrefString(PreferKey.defaultDialogueFemaleTtsVoiceId, value)
         }
 
     var webPort: Int
@@ -983,6 +986,9 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         get() = normalizeReadAloudWorkerCount(
             appCtx.getPrefString(PreferKey.readAloudWorkerCount, "3")
         )
+
+    private val workerCountUpdates = MutableStateFlow(readAloudWorkerCount)
+    internal val readAloudWorkerCounts = workerCountUpdates.asStateFlow()
 
     val skipReadAloudChapterTitle
         get() = appCtx.getPrefBoolean(PreferKey.skipReadAloudChapterTitle, false)

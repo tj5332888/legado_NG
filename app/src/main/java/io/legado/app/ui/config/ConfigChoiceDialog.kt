@@ -11,16 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +35,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,76 +46,59 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.legado.app.R
+import io.legado.app.ui.design.components.NgButtonVariant
 import io.legado.app.ui.design.components.NgDialogVariant
-import io.legado.app.ui.design.components.compose.NgDialog
-import io.legado.app.ui.design.components.compose.NgDialogDivider
-import io.legado.app.ui.design.components.compose.NgDialogTextActionButton
-import io.legado.app.ui.design.components.compose.NgDialogValueRow
-import io.legado.app.ui.design.components.compose.NgFormField
-import io.legado.app.ui.design.components.compose.NgFormFieldVariant
+import io.legado.app.ui.design.components.compose.NgActionDialogWindow
+import io.legado.app.ui.design.components.compose.NgActionListDialog
+import io.legado.app.ui.design.components.compose.NgActionListRow
+import io.legado.app.ui.design.components.compose.NgDialogPanel
+import io.legado.app.ui.design.components.compose.NgEditorDialog
 import io.legado.app.ui.design.components.compose.NgFormMultilineField
 import io.legado.app.ui.design.components.compose.NgFormMultilineFieldVariant
 import io.legado.app.ui.design.components.compose.NgCodeHighlightMode
+import io.legado.app.ui.design.components.compose.NgInputDialogContent
+import io.legado.app.ui.design.components.compose.NgMessageContent
+import io.legado.app.ui.design.components.compose.NgPanelAction
+import io.legado.app.ui.design.components.compose.NgSingleChoiceDialogContent
+import io.legado.app.ui.design.components.compose.NgSingleChoiceOption
 import io.legado.app.ui.design.components.compose.rememberNgCodeVisualTransformation
 import io.legado.app.ui.design.theme.NgTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal data class ConfigChoiceOption(
-    val label: String,
-    val value: String,
-)
+internal typealias ConfigChoiceOption = NgSingleChoiceOption<String>
 
+/** 有当前值的设置项直接回传选择，保持原入口的关闭与提交顺序。 */
+@Composable
+internal fun ConfigChoiceDialog(
+    title: String,
+    options: List<ConfigChoiceOption>,
+    selectedValue: String,
+    onDismissRequest: () -> Unit,
+    onSelected: (String) -> Unit,
+) {
+    NgActionDialogWindow(onDismiss = onDismissRequest) {
+        NgSingleChoiceDialogContent(
+            title = title,
+            options = options,
+            selectedValue = selectedValue,
+            onSelected = onSelected,
+        )
+    }
+}
+
+/** 地址操作、封面操作和恢复文件没有当前值，沿用动作列表。 */
 @Composable
 internal fun ConfigChoiceDialog(
     title: String?,
     options: List<ConfigChoiceOption>,
-    selectedValue: String? = null,
     onDismissRequest: () -> Unit,
     onSelected: (String) -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        NgDialog(
-            title = title,
-            modifier = Modifier
-                .padding(horizontal = 18.dp)
-                .widthIn(max = 520.dp),
-            variant = NgDialogVariant.STANDARD,
-            actions = {},
-        ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height((options.size * 56).coerceAtMost(420).dp),
-            ) {
-                itemsIndexed(
-                    items = options,
-                    key = { _, option -> option.value },
-                ) { index, option ->
-                    NgDialogValueRow(
-                        title = option.label,
-                        value = "",
-                        onClick = { onSelected(option.value) },
-                        trailingContent = if (option.value == selectedValue) {
-                            {
-                                Icon(
-                                    painter = painterResource(R.drawable.ng_ic_popup_selected),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = Color(NgTheme.colors.onSurface),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                    )
-                    if (index < options.lastIndex) NgDialogDivider()
-                }
-            }
+    NgActionListDialog(title = title, onDismiss = onDismissRequest) {
+        items(options, key = { it.value }) { option ->
+            NgActionListRow(label = option.label) { onSelected(option.value) }
         }
     }
 }
@@ -162,39 +141,26 @@ internal fun ConfigNumberPickerDialog(
             }
         }
     }
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        NgDialog(
+    NgActionDialogWindow(onDismiss = onDismissRequest) {
+        NgDialogPanel(
             title = title,
-            modifier = Modifier
-                .padding(horizontal = 18.dp)
-                .widthIn(max = 420.dp),
-            variant = NgDialogVariant.STANDARD,
-            actions = {
+            actions = buildList {
                 if (defaultValue != null && defaultText != null) {
-                    NgDialogTextActionButton(
-                        text = defaultText,
-                        onClick = { onValueSelected(defaultValue.coerceIn(minValue, maxValue)) },
-                        secondary = true,
-                    )
-                    Spacer(Modifier.weight(1f))
+                    add(NgPanelAction(defaultText, { onValueSelected(defaultValue.coerceIn(minValue, maxValue)) }))
                 }
-                NgDialogTextActionButton(
-                    text = cancelText,
-                    onClick = onDismissRequest,
-                    secondary = true,
-                )
-                NgDialogTextActionButton(
-                    text = confirmText,
-                    // 手动输入未失焦时直接确定:以输入框当前文本为准,否则取滚轮值。
-                    onClick = {
-                        onValueSelected(
-                            parseNumberValue(manualText, decimalMode)
-                                ?.let(coerceValue) ?: selectedValue
-                        )
-                    },
+                add(NgPanelAction(cancelText, onDismissRequest))
+                add(
+                    NgPanelAction(
+                        text = confirmText,
+                        variant = NgButtonVariant.PRIMARY,
+                        // 手动输入未失焦时直接确定:以输入框当前文本为准,否则取滚轮值。
+                        onClick = {
+                            onValueSelected(
+                                parseNumberValue(manualText, decimalMode)
+                                    ?.let(coerceValue) ?: selectedValue
+                            )
+                        },
+                    )
                 )
             },
         ) {
@@ -456,36 +422,16 @@ internal fun ConfigConfirmationDialog(
     onDismissRequest: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        NgDialog(
+    NgActionDialogWindow(onDismiss = onDismissRequest) {
+        NgMessageContent(
             title = title,
-            modifier = Modifier
-                .padding(horizontal = 18.dp)
-                .widthIn(max = 520.dp),
-            variant = NgDialogVariant.CLASSIC_CONFIRMATION,
-            actions = {
-                NgDialogTextActionButton(
-                    text = cancelText,
-                    onClick = onDismissRequest,
-                    secondary = true,
-                )
-                NgDialogTextActionButton(
-                    text = confirmText,
-                    onClick = onConfirm,
-                    danger = danger,
-                )
-            },
-        ) {
-            Text(
-                text = message,
-                color = Color(NgTheme.colors.onSurfaceVariant),
-                fontSize = 15.sp,
-                lineHeight = 21.sp,
-            )
-        }
+            message = message,
+            confirmText = confirmText,
+            onConfirm = onConfirm,
+            cancelText = cancelText,
+            onCancel = onDismissRequest,
+            danger = danger,
+        )
     }
 }
 
@@ -499,36 +445,17 @@ internal fun ConfigTextEditorDialog(
     onConfirm: (String) -> Unit,
 ) {
     var value by remember(initialValue) { mutableStateOf(initialValue) }
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        NgDialog(
+    NgActionDialogWindow(onDismissRequest) {
+        NgInputDialogContent(
             title = title,
-            modifier = Modifier
-                .padding(horizontal = 18.dp)
-                .widthIn(max = 520.dp),
-            variant = NgDialogVariant.EDITOR,
-            actions = {
-                NgDialogTextActionButton(
-                    text = cancelText,
-                    onClick = onDismissRequest,
-                    secondary = true,
-                )
-                NgDialogTextActionButton(
-                    text = confirmText,
-                    onClick = { onConfirm(value) },
-                )
-            },
-        ) {
-            NgFormField(
-                label = title,
-                value = value,
-                onValueChange = { value = it },
-                variant = NgFormFieldVariant.DIALOG_UNDERLINE,
-                autoFocus = true,
-            )
-        }
+            value = value,
+            onValueChange = { value = it },
+            cancelText = cancelText,
+            confirmText = confirmText,
+            onCancel = onDismissRequest,
+            onConfirm = { onConfirm(value) },
+            autoFocus = true,
+        )
     }
 }
 
@@ -547,23 +474,16 @@ internal fun ConfigJsonEditorDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        NgDialog(
+        NgEditorDialog(
             title = title,
             modifier = Modifier
                 .padding(horizontal = 18.dp)
                 .widthIn(max = 560.dp),
             variant = NgDialogVariant.EDITOR,
-            actions = {
-                NgDialogTextActionButton(
-                    text = cancelText,
-                    onClick = onDismissRequest,
-                    secondary = true,
-                )
-                NgDialogTextActionButton(
-                    text = confirmText,
-                    onClick = { onConfirm(value) },
-                )
-            },
+            cancelText = cancelText,
+            confirmText = confirmText,
+            onCancel = onDismissRequest,
+            onConfirm = { onConfirm(value) },
         ) {
             NgFormMultilineField(
                 value = value,

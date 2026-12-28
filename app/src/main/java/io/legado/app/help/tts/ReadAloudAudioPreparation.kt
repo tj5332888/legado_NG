@@ -5,6 +5,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.InputStream
@@ -12,14 +13,41 @@ import java.io.InputStream
 internal data class ReadAloudAudioTask<T>(
     val cacheKey: String,
     val engineKey: String,
-    val maxConcurrency: Int,
+    val concurrencyLimit: (Int) -> Int,
     val prepare: suspend () -> T
 )
 
 internal fun hasReadAloudPlayablePrefix(
     preparedItemCount: Int,
-    totalItemCount: Int
-): Boolean = totalItemCount > 0 && preparedItemCount > 0
+    totalItemCount: Int,
+    minimumPrefixCount: Int = 1,
+): Boolean = totalItemCount > 0 && preparedItemCount >= minimumPrefixCount.coerceIn(1, totalItemCount)
+
+/** At chapter start, a spoken title must be accompanied by the first audible body item. */
+internal fun readAloudStartupPrefixCount(
+    itemParagraphs: List<Int>,
+    firstIsSpokenTitle: Boolean,
+): Int {
+    if (itemParagraphs.isEmpty()) return 0
+    if (!firstIsSpokenTitle) return 1
+    val firstBody = itemParagraphs.indexOfFirst { it != itemParagraphs.first() }
+    return if (firstBody >= 0) firstBody + 1 else itemParagraphs.size
+}
+
+/** Hold only the startup prefix, then pass ordered completed items through without further delay. */
+internal class ReadAloudStartupBuffer<T>(private val minimumPrefixCount: Int) {
+    private val pending = arrayListOf<T>()
+    private var opened = false
+    val pendingCount: Int get() = pending.size
+
+    fun offer(items: List<T>): List<T> {
+        if (opened) return items
+        pending.addAll(items)
+        if (pending.size < minimumPrefixCount) return emptyList()
+        opened = true
+        return pending.toList().also { pending.clear() }
+    }
+}
 
 internal fun hasReadAloudProductionGap(
     enqueuedItemCount: Int,
@@ -121,26 +149,31 @@ internal class ReadAloudPlaylistProductionState {
  */
 internal suspend fun <T> prepareReadAloudAudioTasks(
     tasks: List<ReadAloudAudioTask<T>>,
-    globalConcurrency: Int,
+    globalConcurrency: StateFlow<Int>,
     onPreparedInOrder: suspend (T) -> Unit = {}
 ) = coroutineScope {
     if (tasks.isEmpty()) return@coroutineScope
-    val globalLimit = globalConcurrency.coerceAtLeast(1)
     val uniqueTasks = linkedMapOf<String, ReadAloudAudioTask<T>>()
     tasks.forEach { task -> uniqueTasks.putIfAbsent(task.cacheKey, task) }
     val results = uniqueTasks.keys.associateWith { CompletableDeferred<T>() }
     val pending = uniqueTasks.values.toMutableList()
-    val completions = Channel<String>(Channel.UNLIMITED)
+    // 引擎 ID 表示一项完成，null 只唤醒调度器。调高时无需等上一句返回。
+    val wakeups = Channel<String?>(Channel.UNLIMITED)
 
     val scheduler = launch {
+        val changes = launch {
+            globalConcurrency.collect { wakeups.trySend(null) }
+        }
         val activeByEngine = hashMapOf<String, Int>()
         var activeCount = 0
         try {
             while (pending.isNotEmpty() || activeCount > 0) {
+                // 调低时让在途合成自然完成，空出名额后再发下一条。
+                val globalLimit = globalConcurrency.value.coerceAtLeast(1)
                 while (activeCount < globalLimit) {
                     val taskIndex = pending.indexOfFirst { task ->
                         activeByEngine.getOrDefault(task.engineKey, 0) <
-                                task.maxConcurrency.coerceIn(1, globalLimit)
+                                task.concurrencyLimit(globalLimit).coerceAtLeast(1)
                     }
                     if (taskIndex < 0) break
                     val task = pending.removeAt(taskIndex)
@@ -153,12 +186,12 @@ internal suspend fun <T> prepareReadAloudAudioTasks(
                         } catch (e: Throwable) {
                             results.getValue(task.cacheKey).completeExceptionally(e)
                         } finally {
-                            completions.send(task.engineKey)
+                            wakeups.trySend(task.engineKey)
                         }
                     }
                 }
                 if (activeCount > 0) {
-                    val engineKey = completions.receive()
+                    val engineKey = wakeups.receive() ?: continue
                     activeCount--
                     val remaining = activeByEngine.getOrDefault(engineKey, 1) - 1
                     if (remaining == 0) activeByEngine.remove(engineKey)
@@ -166,7 +199,8 @@ internal suspend fun <T> prepareReadAloudAudioTasks(
                 }
             }
         } finally {
-            completions.close()
+            changes.cancel()
+            wakeups.close()
         }
     }
 
@@ -208,6 +242,7 @@ internal suspend fun writeReadAloudAudioAtomically(
             return target
         }
         check(part.renameTo(target)) { "朗读音频缓存发布失败：${target.name}" }
+        if (input is TtsMarkedAudioStream) input.publish(target)
         return target
     } catch (e: Throwable) {
         part.delete()

@@ -28,11 +28,11 @@ import io.legado.app.databinding.ActivityWebViewBinding
 import io.legado.app.help.http.CookieStore
 import io.legado.app.help.http.BookSourceCookieStore
 import io.legado.app.help.source.SourceVerificationHelp
-import io.legado.app.lib.dialogs.SelectItem
-import io.legado.app.lib.dialogs.alert
-import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.ui.association.OnLineImportActivity
+import io.legado.app.ui.design.components.compose.ngDeleteMessage
+import io.legado.app.ui.design.components.compose.showNgConfirmationDialog
+import io.legado.app.ui.widget.dialog.showWebImageActions
 import io.legado.app.utils.SelectDirectoryContract
 import io.legado.app.utils.ACache
 import io.legado.app.utils.gone
@@ -181,10 +181,9 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        if (viewModel.sourceOrigin.isNotEmpty()) {
-            menu.findItem(R.id.menu_disable_source)?.isVisible = true
-            menu.findItem(R.id.menu_delete_source)?.isVisible = true
-        }
+        val hasSource = viewModel.sourceOrigin.isNotEmpty()
+        menu.findItem(R.id.menu_disable_source)?.isVisible = hasSource
+        menu.findItem(R.id.menu_delete_source)?.isVisible = hasSource
         menu.findItem(R.id.menu_show_web_log)?.isChecked = sessionShowWebLog
         return super.onPrepareOptionsMenu(menu)
     }
@@ -216,15 +215,11 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
             }
 
             R.id.menu_delete_source -> {
-                alert(R.string.draw) {
-                    setMessage(getString(R.string.sure_del) + "\n" + viewModel.sourceName)
-                    noButton()
-                    yesButton {
-                        viewModel.deleteSource {
-                            finish()
-                        }
-                    }
-                }
+                showNgConfirmationDialog(
+                    title = getString(R.string.ng_delete_source),
+                    message = ngDeleteMessage(viewModel.sourceName),
+                    confirmText = getString(R.string.delete),
+                ) { viewModel.deleteSource { finish() } }
             }
         }
         return super.onCompatOptionsItemSelected(item)
@@ -269,17 +264,10 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
             if (hitTestResult.type == WebView.HitTestResult.IMAGE_TYPE ||
                 hitTestResult.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
                 hitTestResult.extra?.let { webPic ->
-                    selector(
-                        arrayListOf(
-                            SelectItem(getString(R.string.action_save), "save"),
-                            SelectItem(getString(R.string.select_folder), "selectFolder")
-                        )
-                    ) { _, charSequence, _ ->
-                        when (charSequence.value) {
-                            "save" -> saveImage(webPic)
-                            "selectFolder" -> selectSaveFolder()
-                        }
-                    }
+                    showWebImageActions(
+                        onSave = { saveImage(webPic) },
+                        onSelectFolder = { selectSaveFolder() },
+                    )
                     return@setOnLongClickListener true
                 }
             }

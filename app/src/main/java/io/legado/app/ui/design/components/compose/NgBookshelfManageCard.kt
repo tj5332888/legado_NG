@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -148,7 +149,7 @@ fun NgBookshelfManageCard(
                         Color.Transparent
                     }
                 } else {
-                    colorResource(R.color.ng_surface_card)
+                    colorResource(R.color.ng_content_card_surface)
                 }
             )
             .then(
@@ -339,14 +340,18 @@ private fun NgBookshelfManageCoverCard(
     val supportingMetadata = listOf(supportingText, metadataText)
         .filter { it.isNotBlank() }
         .joinToString(" · ")
-    val cardColor = colorResource(R.color.ng_surface_card).copy(alpha = 1f)
+    val cardColor = colorResource(R.color.ng_content_card_surface)
     // 选中卡的底色:先铺卡片本色,再叠一层极浅主色,等价于设计稿里的 #FFF8F6,且跟随主题。
     val selectedTint = Color(NgTheme.colors.primary).copy(alpha = 0.08f)
 
+    // 默认沿用 76dp 基线；带右侧环形缓存按钮时用 82dp 容纳环钮。
+    // 大字号时允许卡片增高,由书名、说明和缓存行共同决定。
+    val minCardHeight = if (cacheActionContent != null) 82.dp else 76.dp
+    val verticalInset = 7.dp
+    val minContentHeight = minCardHeight - verticalInset * 2
     val cardModifier = modifier
         .fillMaxWidth()
-        // 高度固定:进度条并入环钮后,卡片不再随是否已缓存而变高,列表行距恒定。
-        .height(82.dp)
+        .heightIn(min = minCardHeight)
         .then(if (dimmed) Modifier.alpha(0.58f) else Modifier)
         .clip(shape)
         .semantics { this.selected = selected }
@@ -367,8 +372,13 @@ private fun NgBookshelfManageCoverCard(
     val cardContent: @Composable BoxScope.() -> Unit = {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+                .fillMaxWidth()
+                .padding(
+                    start = 10.dp,
+                    end = 12.dp,
+                    top = verticalInset,
+                    bottom = verticalInset,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -413,7 +423,7 @@ private fun NgBookshelfManageCoverCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
+                    .heightIn(min = minContentHeight)
                     .padding(
                         start = 12.dp,
                         top = 1.dp,
@@ -429,7 +439,7 @@ private fun NgBookshelfManageCoverCard(
                     color = Color(NgTheme.colors.onSurface),
                     fontSize = 15.sp,
                     lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight(NgTheme.typography.contentNameWeight),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -448,14 +458,24 @@ private fun NgBookshelfManageCoverCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (!cacheText.isNullOrBlank()) {
-                            // 章数是「进度」,用主色加粗;体积是参考值,留给次要色。
+                            // 与体积并列时,章数是「进度」,用主色加粗;体积是参考值,留给次要色。
+                            // 只有单一缓存摘要(如上游默认卡片传入的体积)时沿用次要色常规字重。
+                            val cacheTextIsProgress = !cacheSizeText.isNullOrBlank()
                             Text(
                                 text = cacheText,
                                 modifier = Modifier.weight(1f, fill = false),
-                                color = Color(NgTheme.colors.primary),
+                                color = if (cacheTextIsProgress) {
+                                    Color(NgTheme.colors.primary)
+                                } else {
+                                    metadataColor
+                                },
                                 fontSize = 12.sp,
                                 lineHeight = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = if (cacheTextIsProgress) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -497,7 +517,7 @@ private fun NgBookshelfManageCoverCard(
             }
             if (cacheActionContent != null) {
                 Box(
-                    modifier = Modifier.width(34.dp).fillMaxHeight(),
+                    modifier = Modifier.width(34.dp).heightIn(min = minContentHeight),
                     contentAlignment = Alignment.Center,
                 ) {
                     cacheActionContent()
@@ -508,7 +528,7 @@ private fun NgBookshelfManageCoverCard(
                 Box(
                     modifier = dragHandleModifier
                         .width(28.dp)
-                        .fillMaxHeight()
+                        .heightIn(min = minContentHeight)
                         .semantics {
                             if (dragHandleEnabled) contentDescription = dragHandleContentDescription
                         },
@@ -536,7 +556,7 @@ private fun NgBookshelfManageCoverCard(
                 appearance = appearance,
                 pressed = isPressed,
                 cornerRadius = radius,
-                modifier = Modifier.matchParentSize(),
+                modifier = Modifier.fillMaxWidth(),
                 content = cardContent,
             )
             // 选中描边压在材质之上,否则会被玻璃底盖掉。

@@ -174,7 +174,8 @@ internal class BookshelfCacheViewModel(application: Application) : BaseViewModel
 
     /** 为单本书排队缓存(书卡环形按钮的主操作)。 */
     fun cacheBook(book: Book, start: Int, end: Int) {
-        CacheBook.start(context, book, start, end)
+        // 书卡环钮/长按菜单是用户手动操作:走带回执的入口，书源缺失、书已删除或不支持缓存时能提示原因。
+        CacheBook.startManual(context, book, start, end)
         syncDownloadState()
     }
 

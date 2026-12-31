@@ -548,11 +548,6 @@ class BookshelfManageActivity :
         }
     }
 
-    private fun cacheBook(book: Book, start: Int, end: Int) {
-        if (!book.menuCapabilities.download) return
-        CacheBook.start(this, book, start, end)
-    }
-
     /**
      * 书卡环形按钮的单击:只做这本书当前状态下最常用的一步。
      *

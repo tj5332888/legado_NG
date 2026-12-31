@@ -1426,9 +1426,12 @@ object ReadBook : CoroutineScope by MainScope() {
     }
 
     fun cancelPreDownloadTask() {
-        if (contentLoadFinish) {
-            preDownloadTask?.cancel()
-            downloadScope.coroutineContext.cancelChildren()
+        if (!contentLoadFinish) return
+        // 验证页本身会让阅读页失焦/暂停。只跳过正在等待人工验证的任务，
+        // 退出阅读仍由 releaseAndCancel 直接取消全部任务。
+        preDownloadTask?.takeUnless(io.legado.app.help.source.SourceVerificationHelp::isAwaitingVerification)?.cancel()
+        downloadScope.coroutineContext[Job]?.children?.forEach { request ->
+            if (!io.legado.app.help.source.SourceVerificationHelp.isAwaitingVerification(request)) request.cancel()
         }
     }
 

@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `abac76d49` | 移植 LegadoTeam `2435354ad`/`5dc52ef88` 同类修复：Android 5/6 的 `NetworkChangedListener` 因缺 `else` 永远返回 null 而不注册接收器（已修并加幂等保护）；`BaseService` 统一 `tryStartForegroundNotification` 捕获 FGS 权限拒绝（含 Android 14+ SecurityException/app-op deny）并返回 `START_NOT_STICKY` 停服不闪退，`McpService` 先提升前台再启动监听 |
 | `7c6586895` | 修复「按字数排序搜索完后不在第一页」：LazyColumn 按 item key 锚定旧可见项，节流批次把长书插到前面会把索引推到中段；现通过 `scrollToTopToken` 在新查询发起、切换字数排序、字数排序新搜索结束时回顶（loadMore 分页不打断浏览位置）。新增 `SearchSortScrollTest` 3 条 |
 | `2a98825c4` | 从 HapeLee/legado-with-MD3 `3fafa8a58` 移植校验失效分组：`unwrapRhino` 还原 `WrappedException`/`ScriptException` 包裹的无堆栈业务异常与超时，`checkFailureGroup` 在还原后判定，超时不再误标「js失效」；`CheckSource.timeout` 防御非法遗留值。MD3 的人工验证挂起问题 NG 已有 `SourceInteractionPolicy` 覆盖，UI 超时校验 NG 侧本就存在 |
 | `34c3222e8` | JS 书源导入沙箱遮蔽 Java 互操作绑定：`getRuntimeScope` 链到 `initStandardObjects` 后 `java`/`Packages` 可达，导入脚本违背「运行时绑定不可见」契约；现以 `Undefined` 遮蔽 `java`/`Packages`/`importClass`/`importPackage`/`JavaAdapter`。该失败在 2026-12-07 基线即存在（上游 `34cc2757c` 引入），非本轮移植引入 |
@@ -59,6 +60,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2026-12-31 最新稳定包（由 `7c6586895` 构建）：versionName `3.26.123120`，versionCode `28095`，
-  文件名 `legado-ng-feature-release-3.26.123120-vc28095.apk`，
-  APK SHA-256 `465C5B49364D839ECDB18255A70C25EF31D5C1418F6928C468536274FA68C8D5`。
+- 2026-12-31 最新稳定包（由 `abac76d49` 构建）：versionName `3.26.123120`，versionCode `28097`，
+  文件名 `legado-ng-feature-release-3.26.123120-vc28097.apk`，
+  APK SHA-256 `154A2A1E0A86BD5D7CD3F531722BBE7289790A35A358CF76BC8DF9F85F093345`。

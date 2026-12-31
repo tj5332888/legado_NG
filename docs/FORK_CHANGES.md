@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `12e204c28` | 参考 HapeLee `0042f2b4c` 修复 WebDAV 探测误报：原 `WebDav.check()` 网络异常默认返回 `true`（服务器断连也当授权可用）；改为默认 `false`，同时 `AppWebDav.upConfig` 探测失败时保持 `authorization=null` 但**绝不删除已存密码**（避免断网启动抹密码）。新增 `WebDavCheckTest` 3 条 |
 | `592bb4aa1` | 参考 HapeLee `464e5c396` 补齐净化规则缓存失效：Web API `ReplaceRuleController` 保存/删除、旧数据导入 `ImportOldData`、备份恢复 `Restore` 四处直写 `replaceRuleDao` 时补调 `ContentProcessor.upReplaceRules()`（原只覆盖了编辑页/ViewModel 路径，导致这几处改规则后不重启不生效） |
 | `647ac1a26` | 参考 Max SUM `284a28a5e` 为剩余非会话代码编辑入口（AI 模板/字典/替换规则/段评图标）加 `CodeEditTextTransport`：超 32k 字符文本走进程内纯内存缓存只传 key，避免 Binder 事务过大触发 `TransactionTooLargeException`；源编辑字段原本已有会话存储不受影响。另加 `TextPage.containPos` 空表保护。新增测试 3 条 |
 | `264c65d94` | 参考 Max SUM `5183d9b2f` 修复前台服务通知被静默丢弃：通知渠道 `createNotificationChannels` 提前到异步慢活之前同步执行；通知权限授予回调去掉 `!isForeground` 限制立即补投（Android 13+ 未授权时投递被吞） |
@@ -88,6 +89,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `592bb4aa1` 构建）：versionName `3.27.010102`，versionCode `28146`，
-  文件名 `legado-ng-feature-release-3.27.010102-vc28146.apk`，
-  APK SHA-256 `8E7904F016240018D70B9D750555A0D3007B3392BE2599D3FB37981D5E22D119`。
+- 2027-01-01 最新稳定包（由 `12e204c28` 构建）：versionName `3.27.010102`，versionCode `28148`，
+  文件名 `legado-ng-feature-release-3.27.010102-vc28148.apk`，
+  APK SHA-256 `800B59E3FABB28FD0177CE5394FE10A56A982173897165236E0F58555B1385F1`。

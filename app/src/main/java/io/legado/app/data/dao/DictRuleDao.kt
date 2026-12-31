@@ -29,4 +29,16 @@ interface DictRuleDao {
     @Delete
     fun delete(vararg dictRule: DictRule)
 
+    /**
+     * 字典重命名时旧主键删除与新记录插入必须原子执行（DictRule 主键是 name），
+     * 避免非事务「先删后插」中途异常导致旧规则已删、新规则未入库。
+     */
+    @Transaction
+    fun replaceAtomically(oldRule: DictRule?, newRule: DictRule) {
+        if (oldRule != null) {
+            delete(oldRule)
+        }
+        insert(newRule)
+    }
+
 }

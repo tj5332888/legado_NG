@@ -176,10 +176,14 @@ class DictRuleEditDialog() : BaseComposeDialogFragment() {
 
         fun save(newDictRule: DictRule, onFinally: () -> Unit) {
             execute {
-                dictRule?.let { appDb.dictRuleDao.delete(it) }
-                appDb.dictRuleDao.insert(newDictRule)
+                appDb.dictRuleDao.replaceAtomically(dictRule, newDictRule)
                 dictRule = newDictRule
-            }.onFinally { onFinally() }
+            }.onSuccess {
+                onFinally()
+            }.onError {
+                io.legado.app.constant.AppLog.put("保存字典规则出错\n${it.localizedMessage}", it)
+                context.toastOnUi("保存字典规则失败: ${it.localizedMessage ?: it.javaClass.simpleName}")
+            }
         }
 
         fun pasteRule(success: (DictRule) -> Unit) {

@@ -210,29 +210,32 @@ data class TextPage(
      */
     fun upPageAloudSpan(aloudSpanStart: Int) {
         removePageAloudSpan()
-        var lineStart = 0
-        for (index in textLines.indices) {
-            val textLine = textLines[index]
-            val lineLength = textLine.text.length + if (textLine.isParagraphEnd) 1 else 0
-            if (aloudSpanStart >= lineStart && aloudSpanStart < lineStart + lineLength) {
-                for (i in index - 1 downTo 0) {
-                    if (textLines[i].isParagraphEnd) {
-                        break
-                    } else {
-                        textLines[i].isReadAloud = true
-                    }
+        if (textLines.isEmpty()) return
+        // 行内嵌图片等场景 stringBuilder 会多追加占位符（如 " "）而 textLine.text 为空，
+        // 用 text.length 累加会偏离真实字符位置；统一按行在页内的实际 chapterPosition 差值匹配。
+        val firstLinePagePos = textLines.first().pagePosition
+        val contentLength = (text.length - firstLinePagePos).coerceAtLeast(0)
+        val lineIndex = findReadAloudLineIndex(
+            lineCount = textLines.size,
+            contentLength = contentLength,
+            position = aloudSpanStart,
+        ) { textLines[it].pagePosition - firstLinePagePos }
+        if (lineIndex >= 0) {
+            for (i in lineIndex - 1 downTo 0) {
+                if (textLines[i].isParagraphEnd) {
+                    break
+                } else {
+                    textLines[i].isReadAloud = true
                 }
-                for (i in index until textLines.size) {
-                    if (textLines[i].isParagraphEnd) {
-                        textLines[i].isReadAloud = true
-                        break
-                    } else {
-                        textLines[i].isReadAloud = true
-                    }
-                }
-                break
             }
-            lineStart += lineLength
+            for (i in lineIndex until textLines.size) {
+                if (textLines[i].isParagraphEnd) {
+                    textLines[i].isReadAloud = true
+                    break
+                } else {
+                    textLines[i].isReadAloud = true
+                }
+            }
         }
     }
 

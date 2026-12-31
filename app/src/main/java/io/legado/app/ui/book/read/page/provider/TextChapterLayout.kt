@@ -1387,10 +1387,12 @@ class TextChapterLayout(
         }
         textLine.paragraphNum = paragraphNum
         textLine.sourceParagraphIndex = sourceParagraphIndex
-        textLine.chapterPosition =
-            (textPages.lastOrNull()?.lines?.lastOrNull()?.run {
-                chapterPosition + charSize + if (isParagraphEnd) 1 else 0
-            } ?: 0) + sbLength
+        // 用上一页页首 chapterPosition + page.text.length（stringBuilder 实际长度）作基准，
+        // 避免图片行 text 为空而 stringBuilder 追加了 " " 时逐页累计偏移。
+        val prevPageBase = textPages.lastOrNull { it.lines.isNotEmpty() }?.let { page ->
+            page.chapterPosition + page.text.length
+        } ?: 0
+        textLine.chapterPosition = prevPageBase + sbLength
         textLine.pagePosition = sbLength
     }
 

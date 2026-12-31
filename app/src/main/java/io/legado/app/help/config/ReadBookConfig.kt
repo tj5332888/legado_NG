@@ -591,7 +591,7 @@ object ReadBookConfig {
     )
 
     var bgAlpha: Int
-        get() = config.bgAlpha
+        get() = config.bgAlpha.takeIf { it in 0..100 } ?: 100
         set(value) {
             config.bgAlpha = value
         }
@@ -635,7 +635,7 @@ object ReadBookConfig {
         }
 
     var textSize: Int
-        get() = config.textSize
+        get() = config.textSize.takeIf { it > 0 } ?: 18
         set(value) {
             config.textSize = value
         }
@@ -647,13 +647,13 @@ object ReadBookConfig {
     val shadowDy: Float get() = config.shadowDy
 
     var letterSpacing: Float
-        get() = config.letterSpacing
+        get() = config.letterSpacing.takeIf { it.isFinite() } ?: 0.1f
         set(value) {
             config.letterSpacing = value
         }
 
     var lineSpacingExtra: Int
-        get() = config.lineSpacingExtra
+        get() = config.lineSpacingExtra.takeIf { it >= 0 } ?: 12
         set(value) {
             config.lineSpacingExtra = value
         }
@@ -682,7 +682,7 @@ object ReadBookConfig {
     val titleLineSpacingExtra: Int get() = config.titleLineSpacingExtra
     val titleLineSpacingSub: Int get() = config.titleLineSpacingSub
     val titleSegType: Int get() = config.titleSegType
-    val titleSegScaling: Float get() = config.titleSegScaling
+    val titleSegScaling: Float get() = config.titleSegScaling.let { if (!it.isFinite() || it < 0f) 1f else it }
     val titleSegDistance: Int get() = config.titleSegDistance
     val titleSegFlag: String get() = config.titleSegFlag
 

@@ -316,17 +316,18 @@ class AnalyzeByJSoup(doc: Any) {
                 if (beforeRule.isEmpty()) temp.children() //允许索引直接作为根元素，此时前置规则为空，效果与children相同
                 else {
                     val rules = beforeRule.split(".")
-                    when (rules[0]) {
-                        "children" -> temp.children() //允许索引直接作为根元素，此时前置规则为空，效果与children相同
-                        "class" -> temp.getElementsByClass(rules[1])
-                        "tag" -> temp.getElementsByTag(rules[1])
-                        "id" -> Collector.collect(Evaluator.Id(rules[1]), temp)
-                        "text" -> temp.getElementsContainingOwnText(rules[1])
+                    when {
+                        rules[0] == "children" -> temp.children() //允许索引直接作为根元素，此时前置规则为空，效果与children相同
+                        rules.size > 1 && rules[0] == "class" -> temp.getElementsByClass(rules[1])
+                        rules.size > 1 && rules[0] == "tag" -> temp.getElementsByTag(rules[1])
+                        rules.size > 1 && rules[0] == "id" -> Collector.collect(Evaluator.Id(rules[1]), temp)
+                        rules.size > 1 && rules[0] == "text" -> temp.getElementsContainingOwnText(rules[1])
                         else -> temp.select(beforeRule)
                     }
                 }
 
             val len = elements.size
+            if (len == 0) return Elements() // 空列表直接返回空集合，避免区间默认端点夹出 -1 后 elements[-1] 越界
             val lastIndexes = (indexDefault.size - 1).takeIf { it != -1 } ?: (indexes.size - 1)
             val indexSet = mutableSetOf<Int>()
 

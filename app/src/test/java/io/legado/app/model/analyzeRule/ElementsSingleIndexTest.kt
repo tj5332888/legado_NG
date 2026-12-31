@@ -40,4 +40,25 @@ class ElementsSingleIndexTest {
             doc10().getStringList(rule)
         }
     }
+
+
+    @Test
+    fun sliceOnEmptyElementListReturnsEmptyWithoutIndexOutOfBounds() {
+        val emptyPage = AnalyzeByJSoup("<html><body><div>只有div</div></body></html>")
+        // 页面没有 <p>，len=0 时区间省略端点经夹取会算出 start=-1 混入 indexSet，旧代码 elements[-1] 越界
+        assertEquals(emptyList<String>(), emptyPage.getStringList("tag.p[:]@text"))
+        assertEquals(emptyList<String>(), emptyPage.getStringList("tag.p[1:]@text"))
+        assertEquals(emptyList<String>(), emptyPage.getStringList("tag.p[:-2]@text"))
+    }
+
+    @Test
+    fun beforeRuleWithSingleTokenLikeClassDoesNotIndexOutOfBounds() {
+        val doc = org.jsoup.Jsoup.parse("<div class='a'>x</div>")
+        val single = AnalyzeByJSoup.ElementsSingle()
+        // beforeRule = "class"（无点号后半段）时原代码 rules[1] 抛 IndexOutOfBoundsException
+        single.getElementsSingle(doc, "class[0]")
+        single.getElementsSingle(doc, "tag[0]")
+        single.getElementsSingle(doc, "id[0]")
+        single.getElementsSingle(doc, "text[0]")
+    }
 }

@@ -3,11 +3,20 @@ package io.legado.app.ui.book.manage
 import io.legado.app.App
 import io.legado.app.constant.IntentAction
 import io.legado.app.data.entities.Book
+import io.legado.app.help.cache.ReadingPaceController
+import io.legado.app.help.config.AppConfig
 import io.legado.app.model.CacheBook
 import io.legado.app.model.CacheBookQueueApplication
 import io.legado.app.service.CacheBookService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,5 +55,71 @@ class BookshelfCacheViewModelTest {
         assertEquals(2, intent.getIntExtra("start", -1))
         assertEquals(11, intent.getIntExtra("end", -1))
         assertTrue(intent.hasExtra(CacheBookService.EXTRA_START_FEEDBACK))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun lastFinishMap(): MutableMap<String, Long> =
+        ReadingPaceController.javaClass.getDeclaredField("lastFinishTime").run {
+            isAccessible = true
+            get(ReadingPaceController) as MutableMap<String, Long>
+        }
+
+    private suspend fun awaitStatus() {
+        withTimeout(1500) {
+            while (ReadingPaceController.statusText == null) delay(5)
+        }
+    }
+
+    @Test
+    fun paceSwitchesWakeOnlyMatchingWaitersThroughViewModel() = runBlocking {
+        val oldEnabled = AppConfig.readingPaceEnabled
+        val oldManual = AppConfig.cachePaceManualEnabled
+        val oldMin = AppConfig.readingPaceMinInterval
+        val oldMax = AppConfig.readingPaceMaxInterval
+        val oldLongRest = AppConfig.readingPaceLongRest
+        val oldQuiet = AppConfig.readingPaceQuietHours
+        try {
+            AppConfig.readingPaceEnabled = true
+            AppConfig.cachePaceManualEnabled = true
+            AppConfig.readingPaceMinInterval = 5000
+            AppConfig.readingPaceMaxInterval = 5000
+            AppConfig.readingPaceLongRest = true
+            AppConfig.readingPaceQuietHours = false
+            val app = App().apply { ReflectionHelpers.setField(this, "mBase", appCtx) }
+            val viewModel = BookshelfCacheViewModel(app)
+
+            lastFinishMap()["vm-interval"] = System.currentTimeMillis()
+            val intervalWaiter = async(Dispatchers.Default) {
+                ReadingPaceController.withPacedTurn("vm-interval") { 9 }
+            }
+            awaitStatus()
+            // 关闭夜间静默不能打断普通间隔等待。
+            viewModel.setPaceQuietHours(false)
+            delay(150)
+            assertFalse(intervalWaiter.isCompleted)
+            // 关闭长休息应放行间隔等待。
+            viewModel.setPaceLongRest(false)
+            withTimeout(1000) { assertEquals(9, intervalWaiter.await()) }
+            assertNull(ReadingPaceController.statusText)
+
+            lastFinishMap()["vm-global"] = System.currentTimeMillis()
+            val globalWaiter = async(Dispatchers.Default) {
+                ReadingPaceController.withPacedTurn("vm-global") { 10 }
+            }
+            awaitStatus()
+            // 关闭总开关应立即放行仍处于普通间隔等待的请求。
+            viewModel.setPaceEnabled(false)
+            withTimeout(1000) { assertEquals(10, globalWaiter.await()) }
+            assertNull(ReadingPaceController.statusText)
+        } finally {
+            ReadingPaceController.wakeWaiters()
+            lastFinishMap().clear()
+            AppConfig.readingPaceEnabled = oldEnabled
+            AppConfig.cachePaceManualEnabled = oldManual
+            AppConfig.readingPaceMinInterval = oldMin
+            AppConfig.readingPaceMaxInterval = oldMax
+            AppConfig.readingPaceLongRest = oldLongRest
+            AppConfig.readingPaceQuietHours = oldQuiet
+        }
     }
 }

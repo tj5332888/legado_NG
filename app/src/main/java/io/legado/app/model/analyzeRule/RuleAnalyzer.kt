@@ -1,5 +1,7 @@
 package io.legado.app.model.analyzeRule
 
+import io.legado.app.exception.NoStackTraceException
+
 //通用的规则切分处理
 class RuleAnalyzer(data: String, code: Boolean = false) {
 
@@ -13,9 +15,9 @@ class RuleAnalyzer(data: String, code: Boolean = false) {
     var elementsType = "" //当前分割字符串
 
     fun trim() { // 修剪当前规则之前的"@"或者空白符
-        if (queue[pos] == '@' || queue[pos] < '!') { //在while里重复设置start和startX会拖慢执行速度，所以先来个判断是否存在需要修剪的字段，最后再一次性设置start和startX
+        if (pos < queue.length && (queue[pos] == '@' || queue[pos] < '!')) { //在while里重复设置start和startX会拖慢执行速度，所以先来个判断是否存在需要修剪的字段，最后再一次性设置start和startX
             pos++
-            while (queue[pos] == '@' || queue[pos] < '!') pos++
+            while (pos < queue.length && (queue[pos] == '@' || queue[pos] < '!')) pos++
             start = pos //开始点推移
             startX = pos //规则起始点推移
         }
@@ -99,7 +101,7 @@ class RuleAnalyzer(data: String, code: Boolean = false) {
         var inDoubleQuote = false //双引号
 
         do {
-            if (pos == queue.length) break
+            if (pos >= queue.length) break
             val c = queue[pos++]
             if (c != ESC) { //非转义字符
                 if (c == '\'' && !inDoubleQuote) inSingleQuote = !inSingleQuote //匹配具有语法功能的单引号
@@ -120,7 +122,7 @@ class RuleAnalyzer(data: String, code: Boolean = false) {
         } while (depth > 0 || otherDepth > 0) //拉出一个平衡字串
 
         return if (depth > 0 || otherDepth > 0) false else {
-            this.pos = pos //同步位置
+            this.pos = if (pos <= queue.length) pos else queue.length //同步位置（防末尾反斜杠转义越过队列末尾）
             true
         }
     }
@@ -136,7 +138,7 @@ class RuleAnalyzer(data: String, code: Boolean = false) {
         var inDoubleQuote = false //双引号
 
         do {
-            if (pos == queue.length) break
+            if (pos >= queue.length) break
             val c = queue[pos++]
             if (c == '\'' && !inDoubleQuote) inSingleQuote = !inSingleQuote //匹配具有语法功能的单引号
             else if (c == '"' && !inSingleQuote) inDoubleQuote = !inDoubleQuote //匹配具有语法功能的双引号
@@ -153,7 +155,7 @@ class RuleAnalyzer(data: String, code: Boolean = false) {
         } while (depth > 0) //拉出一个平衡字串
 
         return if (depth > 0) false else {
-            this.pos = pos //同步位置
+            this.pos = if (pos <= queue.length) pos else queue.length //同步位置（防末尾反斜杠转义越过队列末尾）
             true
         }
     }
@@ -225,7 +227,7 @@ class RuleAnalyzer(data: String, code: Boolean = false) {
             pos = st //位置推移到筛选器处
             val next = if (queue[pos] == '[') ']' else ')' //平衡组末尾字符
 
-            if (!chompBalanced(queue[pos], next)) throw Error(
+            if (!chompBalanced(queue[pos], next)) throw NoStackTraceException(
                 queue.substring(0, start) + "后未平衡"
             ) //拉出一个筛选器,不平衡则报错
 
@@ -282,7 +284,7 @@ class RuleAnalyzer(data: String, code: Boolean = false) {
             pos = st //位置推移到筛选器处
             val next = if (queue[pos] == '[') ']' else ')' //平衡组末尾字符
 
-            if (!chompBalanced(queue[pos], next)) throw Error(
+            if (!chompBalanced(queue[pos], next)) throw NoStackTraceException(
                 queue.substring(0, start) + "后未平衡"
             ) //拉出一个筛选器,不平衡则报错
 

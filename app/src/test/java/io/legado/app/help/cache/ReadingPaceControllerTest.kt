@@ -6,6 +6,7 @@ import io.legado.app.help.config.AppConfig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -159,6 +160,25 @@ class ReadingPaceControllerTest {
         assertNotNull("慢书源仍在等待，状态不应为空", ReadingPaceController.statusText)
 
         withTimeout(2500) { assertEquals(1, slow.await()) }
+        assertNull(ReadingPaceController.statusText)
+    }
+
+    @Test
+    fun cancellingAWaitingSourceClearsItsStatus() = runBlocking {
+        AppConfig.cachePaceManualEnabled = true
+        AppConfig.readingPaceMinInterval = 5000
+        AppConfig.readingPaceMaxInterval = 5000
+        ctrlField<MutableMap<String, Long>>("lastFinishTime")["status-cancel"] =
+            System.currentTimeMillis()
+        val waiter = launch(Dispatchers.Default) {
+            ReadingPaceController.withPacedTurn("status-cancel") { 1 }
+        }
+        withTimeout(1500) {
+            while (ReadingPaceController.statusText == null) delay(5)
+        }
+
+        withTimeout(1500) { waiter.cancelAndJoin() }
+
         assertNull(ReadingPaceController.statusText)
     }
 

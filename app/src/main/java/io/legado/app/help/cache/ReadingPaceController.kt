@@ -66,8 +66,15 @@ object ReadingPaceController {
     /** 正在等待的书源及其剩余等待毫秒；不同书源可并行等待，不能共用一个可被彼此清空的文案。 */
     private val waitingBySource = ConcurrentHashMap<String, Long>()
 
-    /** 每个在途等待对应一个可被外部提前完成的信号，用于关闭节奏时立即放行。 */
-    private val waiters = ConcurrentHashMap<Long, CompletableDeferred<Unit>>()
+    private enum class WaitKind { QUIET_HOURS, INTERVAL }
+
+    private class Waiter(
+        val wakeSignal: CompletableDeferred<Unit>,
+        val kind: WaitKind,
+    )
+
+    /** 每个在途等待对应一个可被外部提前完成的信号，用于关闭对应节奏选项时立即放行。 */
+    private val waiters = ConcurrentHashMap<Long, Waiter>()
     private val waiterIds = AtomicLong()
 
     /** 通知栏用的一行状态，例如「节奏等待:3s」 */
@@ -142,7 +149,19 @@ object ReadingPaceController {
      * 用户关闭节奏总开关时调用，避免已经进入长间隔/长休息/夜间静默的请求仍继续睡到原定时间。
      */
     fun wakeWaiters() {
-        waiters.values.forEach { it.complete(Unit) }
+        waiters.values.forEach { it.wakeSignal.complete(Unit) }
+    }
+
+    /** 只放行夜间静默等待；关闭静默开关时不应打断正常的章节间隔。 */
+    fun wakeQuietWaiters() {
+        waiters.values.filter { it.kind == WaitKind.QUIET_HOURS }
+            .forEach { it.wakeSignal.complete(Unit) }
+    }
+
+    /** 只放行间隔等待；关闭长休息或改短间隔后立即重新开始下一轮节奏判断。 */
+    fun wakeIntervalWaiters() {
+        waiters.values.filter { it.kind == WaitKind.INTERVAL }
+            .forEach { it.wakeSignal.complete(Unit) }
     }
 
     private fun gateOf(sourceKey: String): Mutex {
@@ -154,7 +173,7 @@ object ReadingPaceController {
     private suspend fun awaitTurn(sourceKey: String) {
         val quietWait = quietHoursWaitMillis()
         if (quietWait > 0L) {
-            sleep(sourceKey, quietWait)
+            sleep(sourceKey, quietWait, WaitKind.QUIET_HOURS)
         }
         val target = nextIntervalMillis(sourceKey)
         val lastFinish = lastFinishTime[sourceKey] ?: 0L
@@ -164,7 +183,7 @@ object ReadingPaceController {
         val elapsed = System.currentTimeMillis() - lastFinish
         val remaining = target - elapsed
         if (remaining > 0L) {
-            sleep(sourceKey, remaining)
+            sleep(sourceKey, remaining, WaitKind.INTERVAL)
         }
     }
 
@@ -185,10 +204,10 @@ object ReadingPaceController {
         return interval
     }
 
-    private suspend fun sleep(sourceKey: String, millis: Long) {
+    private suspend fun sleep(sourceKey: String, millis: Long, kind: WaitKind) {
         val waiterId = waiterIds.incrementAndGet()
         val wakeSignal = CompletableDeferred<Unit>()
-        waiters[waiterId] = wakeSignal
+        waiters[waiterId] = Waiter(wakeSignal, kind)
         waitingBySource[sourceKey] = millis
         try {
             // 到点自然结束；或者关闭节奏时由 wakeWaiters 立即完成信号提前放行。

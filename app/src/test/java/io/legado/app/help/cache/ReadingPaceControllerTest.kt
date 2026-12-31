@@ -203,6 +203,30 @@ class ReadingPaceControllerTest {
         assertNull(ReadingPaceController.statusText)
     }
 
+    @Test
+    fun wakeIntervalWaitersIgnoresQuietWakeupAndReleasesIntervalSleep() = runBlocking {
+        AppConfig.cachePaceManualEnabled = true
+        AppConfig.readingPaceMinInterval = 5000
+        AppConfig.readingPaceMaxInterval = 5000
+        ctrlField<MutableMap<String, Long>>("lastFinishTime")["status-kind"] =
+            System.currentTimeMillis()
+        val waiter = async(Dispatchers.Default) {
+            ReadingPaceController.withPacedTurn("status-kind") { 8 }
+        }
+        withTimeout(1500) {
+            while (ReadingPaceController.statusText == null) delay(5)
+        }
+
+        // 这是普通间隔等待，只唤醒夜间静默等待不应放行它。
+        ReadingPaceController.wakeQuietWaiters()
+        delay(150)
+        assertFalse("普通间隔等待不应被静默唤醒放行", waiter.isCompleted)
+
+        ReadingPaceController.wakeIntervalWaiters()
+        withTimeout(1000) { assertEquals(8, waiter.await()) }
+        assertNull(ReadingPaceController.statusText)
+    }
+
     // ---- 2. 指数退避 ----
 
     @Test

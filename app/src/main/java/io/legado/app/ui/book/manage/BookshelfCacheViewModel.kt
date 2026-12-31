@@ -233,18 +233,28 @@ internal class BookshelfCacheViewModel(application: Application) : BaseViewModel
         AppConfig.readingPaceMinInterval = min
         AppConfig.readingPaceMaxInterval = max
         state = state.copy(paceMinInterval = min, paceMaxInterval = max)
+        // 新的间隔设置立即生效：不让在途请求继续按旧间隔等待。
+        ReadingPaceController.wakeIntervalWaiters()
     }
 
     /** 每 30 章的长休息开关。 */
     fun setPaceLongRest(enabled: Boolean) {
         AppConfig.readingPaceLongRest = enabled
         state = state.copy(paceLongRest = enabled)
+        if (!enabled) {
+            // 已进入长休息的请求立刻继续；夜间静默等待不受影响。
+            ReadingPaceController.wakeIntervalWaiters()
+        }
     }
 
     /** 夜间静默开关。 */
     fun setPaceQuietHours(enabled: Boolean) {
         AppConfig.readingPaceQuietHours = enabled
         state = state.copy(paceQuietHours = enabled)
+        if (!enabled) {
+            // 关闭夜间静默后立即放行被静默拦住的请求；普通间隔等待不被打断。
+            ReadingPaceController.wakeQuietWaiters()
+        }
     }
 
     /** 与旧「清理缓存」入口完全等价: 书缓存 + cacheDir + 无关联角色卡。 */

@@ -150,43 +150,124 @@ val okHttpClientManga by lazy {
 /**
  * 缓存代理okHttp
  */
+internal data class ParsedProxy(
+    val type: Proxy.Type,
+    val host: String,
+    val port: Int,
+    val username: String?,
+    val password: String?,
+    val cacheKey: String,
+)
+
+private val PROXY_SCHEME_REGEX = Regex("^(https?|socks5|socks4)://", RegexOption.IGNORE_CASE)
+
+/**
+ * 解析书源 proxy 配置。支持 http(s)/socks5/socks4 前缀（大小写不限）或省略 scheme 的 host:port；
+ * 认证兼容标准 user:pass@host:port 与旧版 legado 的 host:port@user@pass。
+ * 无法解析时返回 null（调用方回退默认客户端），绝不抛异常崩溃网络请求。
+ */
+internal fun parseProxyConfig(raw: String?): ParsedProxy? {
+    val s = raw?.trim().orEmpty()
+    if (s.isEmpty()) return null
+    var rest = s
+    var isHttp = true
+    val m = PROXY_SCHEME_REGEX.find(s)
+    if (m != null) {
+        isHttp = m.groupValues[1].lowercase().startsWith("http")
+        rest = s.substring(m.range.last + 1).trim()
+    }
+
+    var hostPart: String
+    var username: String? = null
+    var password: String? = null
+    val firstAt = rest.indexOf('@')
+    if (firstAt < 0) {
+        hostPart = rest
+    } else {
+        val lastAt = rest.lastIndexOf('@')
+        if (firstAt != lastAt) {
+            // 旧版格式：host:port@user@pass（只允许恰好两个 @）
+            if (rest.indexOf('@', lastAt + 1) >= 0) return null
+            hostPart = rest.substring(0, firstAt)
+            username = rest.substring(firstAt + 1, lastAt)
+            password = rest.substring(lastAt + 1)
+            if (username.isNullOrEmpty() || password.isNullOrEmpty() || ':' in username) return null
+        } else {
+            val before = rest.substring(0, firstAt)
+            val after = rest.substring(firstAt + 1)
+            if (':' !in before || ':' !in after) return null
+            hostPart = after
+            username = before.substringBefore(':')
+            password = before.substringAfter(':')
+            if (username.isEmpty() || password.isEmpty()) return null
+        }
+    }
+
+    hostPart = hostPart.trim().removeSuffix("/")
+    if (hostPart.isEmpty() || '/' in hostPart) return null
+    val host: String
+    val portStr: String
+    if (hostPart.startsWith('[')) {
+        val close = hostPart.indexOf(']')
+        if (close <= 1 || close + 1 >= hostPart.length || hostPart[close + 1] != ':') return null
+        host = hostPart.substring(1, close)
+        portStr = hostPart.substring(close + 2)
+    } else {
+        val colon = hostPart.lastIndexOf(':')
+        if (colon <= 0 || colon != hostPart.indexOf(':')) return null
+        host = hostPart.substring(0, colon)
+        portStr = hostPart.substring(colon + 1)
+    }
+    val port = portStr.trim().toIntOrNull() ?: return null
+    if (port !in 1..65535) return null
+
+    fun decodeAuth(v: String): String = runCatching {
+        java.net.URLDecoder.decode(v, "UTF-8")
+    }.getOrDefault(v)
+    val u = username?.let { decodeAuth(it) }
+    val p = password?.let { decodeAuth(it) }
+    val key = "${if (isHttp) "http" else "socks"}://$host:$port@${u.orEmpty()}:${p.orEmpty()}"
+    return ParsedProxy(
+        type = if (isHttp) Proxy.Type.HTTP else Proxy.Type.SOCKS,
+        host = host,
+        port = port,
+        username = u,
+        password = p,
+        cacheKey = key,
+    )
+}
+
 fun getProxyClient(proxy: String? = null): OkHttpClient {
-    if (proxy.isNullOrBlank()) {
+    val parsed = parseProxyConfig(proxy)
+    if (parsed == null) {
+        if (!proxy.isNullOrBlank()) {
+            io.legado.app.constant.AppLog.putDebug("书源代理地址格式无效，已回退默认网络: $proxy")
+        }
         return okHttpClient
     }
-    proxyClientCache[proxy]?.let {
+    proxyClientCache[parsed.cacheKey]?.let {
         return it
     }
-    val r = Regex("(http|socks4|socks5)://(.*):(\\d{2,5})(@.*@.*)?")
-    val ms = r.findAll(proxy)
-    val group = ms.first()
-    var username = ""       //代理服务器验证用户名
-    var password = ""       //代理服务器验证密码
-    val type = if (group.groupValues[1] == "http") "http" else "socks"
-    val host = group.groupValues[2]
-    val port = group.groupValues[3].toInt()
-    if (group.groupValues[4] != "") {
-        username = group.groupValues[4].split("@")[1]
-        password = group.groupValues[4].split("@")[2]
-    }
-    if (host != "") {
-        val builder = okHttpClient.newBuilder()
-        if (type == "http") {
-            builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port)))
-        } else {
-            builder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(host, port)))
-        }
-        if (username != "" && password != "") {
-            builder.proxyAuthenticator { _, response -> //设置代理服务器账号密码
-                val credential: String = Credentials.basic(username, password)
-                response.request.newBuilder()
-                    .header("Proxy-Authorization", credential)
-                    .build()
+    val builder = okHttpClient.newBuilder()
+    builder.proxy(Proxy(parsed.type, InetSocketAddress(parsed.host, parsed.port)))
+    val username = parsed.username
+    val password = parsed.password
+    if (!username.isNullOrEmpty() && !password.isNullOrEmpty()) {
+        builder.proxyAuthenticator { _, response -> //设置代理服务器账号密码
+            var prior = response.priorResponse
+            var count = 1
+            while (prior != null) {
+                count++
+                prior = prior.priorResponse
             }
+            if (count >= 3) return@proxyAuthenticator null
+            val credential: String = Credentials.basic(username, password)
+            response.request.newBuilder()
+                .header("Proxy-Authorization", credential)
+                .build()
         }
-        val proxyClient = builder.build()
-        proxyClientCache[proxy] = proxyClient
-        return proxyClient
     }
-    return okHttpClient
+    val proxyClient = builder.build()
+    proxyClientCache[parsed.cacheKey] = proxyClient
+    return proxyClient
 }

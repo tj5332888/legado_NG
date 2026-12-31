@@ -143,11 +143,9 @@ class AnalyzeUrl(
         (headerMapF ?: runScriptWithContext(coroutineContext) {
             source?.getHeaderMap(hasLoginHeader)
         })?.let {
-            headerMap.putAll(it)
-            if (it.containsKey("proxy")) {
-                proxy = it["proxy"]
-                headerMap.remove("proxy")
-            }
+            val (proxyOption, cleanHeaders) = extractProxyOption(it)
+            headerMap.putAll(cleanHeaders)
+            proxy = proxyOption
         }
         initUrl()
         domain = NetworkUtils.getSubDomain(source?.getKey() ?: url)
@@ -995,3 +993,22 @@ class AnalyzeUrl(
     )
 
 }
+
+/**
+ * 从书源初始 header 中分离 proxy 选项：键名忽略大小写与首尾空白（如 "Proxy"/" PROXY "），
+ * 值 trim 后为空则视为未配置。proxy 绝不作为普通 HTTP 请求头发送给远端服务器。
+ */
+internal fun extractProxyOption(headers: Map<String, String>): Pair<String?, Map<String, String>> {
+    var proxyOption: String? = null
+    val clean = LinkedHashMap<String, String>(headers.size)
+    headers.forEach { (name, value) ->
+        if (name.trim().equals("proxy", ignoreCase = true)) {
+            val v = value.trim()
+            if (v.isNotEmpty()) proxyOption = v
+        } else {
+            clean[name] = value
+        }
+    }
+    return proxyOption to clean
+}
+

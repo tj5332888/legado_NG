@@ -172,8 +172,15 @@ object BookChapterList {
                 book.getUseReplaceRule(),
                 replaceBook = replaceBook
             )
-        if (book.totalChapterNum < list.size) {
-            book.lastCheckCount = list.size - book.totalChapterNum
+        val previousDbChapters = appDb.bookChapterDao.getChapterList(book.bookUrl)
+        val (checkCount, bumpLatestTime) = computeTocLastCheckCount(
+            oldTotalChapterNum = book.totalChapterNum,
+            currentLastCheckCount = book.lastCheckCount,
+            newList = list,
+            previousDbChapters = previousDbChapters,
+        )
+        book.lastCheckCount = checkCount
+        if (bumpLatestTime) {
             book.latestChapterTime = System.currentTimeMillis()
         }
         book.lastCheckTime = System.currentTimeMillis()
@@ -328,3 +335,30 @@ object BookChapterList {
     }
 
 }
+
+/**
+ * 计算目录更新后的 lastCheckCount 与是否刷新 latestChapterTime（纯函数便于测试）。
+ * 除原有「总数增加」外，补充「总数不变但正文 URL 更换」（书源镜像换链/章节地址替换）的情况：
+ * 本机 lastCheckCount 为 0 且旧库正文章节 URL 集合与新目录正文集合规模相同，统计新 URL 数。
+ */
+internal fun computeTocLastCheckCount(
+    oldTotalChapterNum: Int,
+    currentLastCheckCount: Int,
+    newList: List<BookChapter>,
+    previousDbChapters: List<BookChapter>,
+): Pair<Int, Boolean> {
+    val newSize = newList.size
+    if (oldTotalChapterNum < newSize) {
+        return (newSize - oldTotalChapterNum) to true
+    }
+    if (currentLastCheckCount == 0 && oldTotalChapterNum == newSize && newSize > 0) {
+        val newContentUrls = newList.filter { !it.isVolume }.map { it.url }
+        val previousContentUrls = previousDbChapters.filter { !it.isVolume }.map { it.url }.toSet()
+        if (previousContentUrls.isNotEmpty() && previousContentUrls.size == newContentUrls.size) {
+            val changedCount = newContentUrls.count { it !in previousContentUrls }
+            if (changedCount > 0) return changedCount to true
+        }
+    }
+    return currentLastCheckCount to false
+}
+

@@ -5,6 +5,7 @@ import android.util.Log
 import io.legado.app.BuildConfig
 import io.legado.app.constant.AppPattern
 import io.legado.app.data.entities.*
+import io.legado.app.help.source.getBookType
 import io.legado.app.help.book.isWebFile
 import io.legado.app.help.coroutine.CompositeCoroutine
 import io.legado.app.help.source.sortUrls
@@ -251,23 +252,15 @@ object Debug {
             }
 
             key.startsWith("++") -> {
-                val url = key.substring(2)
-                val book = Book()
-                book.origin = bookSource.bookSourceUrl
-                book.tocUrl = url
-                log(debugSource, "⇒开始访目录页:$url")
-                tocDebug(scope, bookSource, book)
+                val direct = buildDirectBookDebug(bookSource, key)!!
+                log(debugSource, "⇒开始访问目录页:${direct.book.tocUrl}")
+                tocDebug(scope, bookSource, direct.book)
             }
 
             key.startsWith("--") -> {
-                val url = key.substring(2)
-                val book = Book()
-                book.origin = bookSource.bookSourceUrl
-                log(debugSource, "⇒开始访正文页:$url")
-                val chapter = BookChapter()
-                chapter.title = "调试"
-                chapter.url = url
-                contentDebug(scope, bookSource, book, chapter, null)
+                val direct = buildDirectBookDebug(bookSource, key)!!
+                log(debugSource, "⇒开始访问正文页:${direct.chapter!!.url}")
+                contentDebug(scope, bookSource, direct.book, direct.chapter, null)
             }
 
             else -> {
@@ -275,6 +268,38 @@ object Debug {
                 searchDebug(scope, bookSource, key)
             }
         }
+    }
+
+    internal class DirectBookDebug(val book: Book, val chapter: BookChapter?)
+
+    /**
+     * 构造 ++目录 / --正文 直接调试的上下文。此前 book.bookUrl/name/type 和 chapter.baseUrl/bookUrl 全为空，
+     * 导致 JS 书源脚本读不到 book.bookUrl，正文相对图片/链接也缺少拼接基准 baseUrl。
+     */
+    internal fun buildDirectBookDebug(bookSource: BookSource, key: String): DirectBookDebug? {
+        val isContent = key.startsWith("--")
+        if (!isContent && !key.startsWith("++")) return null
+        val url = key.substring(2).trim()
+        val book = Book(
+            bookUrl = url,
+            tocUrl = url,
+            origin = bookSource.bookSourceUrl,
+            originName = bookSource.bookSourceName,
+            name = "调试",
+            type = bookSource.getBookType(),
+        )
+        book.originOrder = bookSource.customOrder
+        val chapter = if (isContent) {
+            BookChapter(
+                url = url,
+                title = "调试",
+                baseUrl = url,
+                bookUrl = url,
+            )
+        } else {
+            null
+        }
+        return DirectBookDebug(book, chapter)
     }
 
     private fun exploreDebug(scope: CoroutineScope, bookSource: BookSource, url: String) {

@@ -88,6 +88,7 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
     private var allSourcesTarget: Pair<String, String>? = null
     private var pendingBooks: List<SearchBook> = emptyList()
     private var lastBooksPublishTime = 0L
+    private var isPagingMore = false
     private val publishBooksRunnable = Runnable { publishPendingBooks() }
     private val searchModel = SearchModel(viewModelScope, object : SearchModel.CallBack {
 
@@ -120,7 +121,17 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
             this@SearchViewModel.hasMore = hasMore
             publishPendingBooks()
             _uiState.update {
-                it.copy(isSearching = false, progress = null, hasMore = hasMore)
+                it.copy(
+                    isSearching = false,
+                    progress = null,
+                    hasMore = hasMore,
+                    // 新搜索结束后停在按字数排好的第一页；分页加载更多不打断用户当前位置。
+                    scrollToTopToken = if (shouldScrollToTopOnFinish(it.sortByWordCount, isPagingMore)) {
+                        it.scrollToTopToken + 1
+                    } else {
+                        it.scrollToTopToken
+                    },
+                )
             }
             _events.trySend(SearchEvent.Finished(isEmpty))
         }
@@ -175,10 +186,12 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
             if ((searchKey == key) || key.isNotEmpty()) {
                 searchModel.cancelSearch()
                 searchID = System.currentTimeMillis()
+                isPagingMore = false
                 publishBooks(emptyList(), immediate = true, activeQuery = key)
                 searchKey = key
                 hasMore = true
                 allSourcesTarget = null
+                _uiState.update { it.copy(scrollToTopToken = it.scrollToTopToken + 1) }
             }
             if (searchKey.isEmpty()) {
                 return@execute
@@ -229,6 +242,7 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
     fun loadMore() {
         val state = _uiState.value
         if (!state.isSearching && !state.manualStopped && state.hasMore && searchKey.isNotEmpty()) {
+            isPagingMore = true
             _uiState.update { it.copy(isSearching = true) }
             search("")
         }
@@ -276,6 +290,7 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
             getAllSources(book.name, book.author).let {
                 val result = it.ifEmpty { listOf(book) }
                 publishBooks(result, immediate = true)
+                _uiState.update { it.copy(scrollToTopToken = it.scrollToTopToken + 1) }
             }
         }
     }
@@ -321,7 +336,9 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
             state.copy(
                 sortByWordCount = next,
                 books = state.currentOrdered(state.books, next),
-                resultRevision = state.resultRevision + 1
+                resultRevision = state.resultRevision + 1,
+                // LazyColumn 按 key 保持当前项位置，重排不会自动回顶；切换排序必须回到第一页。
+                scrollToTopToken = state.scrollToTopToken + 1,
             )
         }
     }
@@ -364,7 +381,8 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
         val manualStopped: Boolean = false,
         val bookshelfRevision: Long = 0,
         val resultRevision: Long = 0,
-        val sortByWordCount: Boolean = false
+        val sortByWordCount: Boolean = false,
+        val scrollToTopToken: Long = 0,
     )
 
     sealed interface SearchEvent {
@@ -372,3 +390,7 @@ class SearchViewModel(application: Application) : BaseViewModel(application) {
     }
 
 }
+
+/** 新搜索结束且开启字数排序时回到第一页；分页加载更多不打断用户当前位置。 */
+internal fun shouldScrollToTopOnFinish(sortByWordCount: Boolean, pagingMore: Boolean): Boolean =
+    sortByWordCount && !pagingMore

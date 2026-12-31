@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -230,6 +231,7 @@ internal fun SearchScreen(
                     hasMore = state.hasMore,
                     manualStopped = state.manualStopped,
                     resultRevision = state.resultRevision,
+                    scrollToTopToken = state.scrollToTopToken,
                     bookshelfRevision = state.bookshelfRevision,
                     onBookClick = onBookClick,
                     onBookLongClick = onBookLongClick,
@@ -690,19 +692,27 @@ private fun SearchHelpChip(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SearchResultList(
+internal fun SearchResultList(
     books: List<SearchBook>,
     isSearching: Boolean,
     hasMore: Boolean,
     manualStopped: Boolean,
     resultRevision: Long,
+    scrollToTopToken: Long,
     bookshelfRevision: Long,
     onBookClick: (SearchBook) -> Unit,
     onBookLongClick: (SearchBook) -> Unit,
     isInBookshelf: (SearchBook) -> Boolean,
-    onLoadMore: () -> Unit
+    onLoadMore: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    val listState = rememberLazyListState()
+    // LazyColumn 按 item key 保持当前可见项位置：重排/新结果插入前面时不会自动回顶。
+    // ViewModel 在新查询发起、切换字数排序、字数排序新搜索结束时递增 scrollToTopToken。
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0L) {
+            listState.scrollToItem(0)
+        }
+    }
     LaunchedEffect(
         listState,
         books.size,

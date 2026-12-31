@@ -151,14 +151,16 @@ class ContentProcessor private constructor(
             //去除重复标题
             if (book.getRemoveSameTitle()) try {
                 val name = Pattern.quote(book.name)
-                var title = chapter.title.escapeRegex().replace(spaceRegex, "\\\\s*")
-                var matcher = Pattern.compile("^(\\s|\\p{P}|${name})*${title}(\\s)*")
-                    .matcher(mContent)
+                val rawTitle = chapter.title
+                var matcher = if (rawTitle.isNotBlank()) {
+                    val escaped = rawTitle.escapeRegex().replace(spaceRegex, "\\\\s*")
+                    Pattern.compile("^(\\s|\\p{P}|${name})*${escaped}(\\s)*").matcher(mContent)
+                } else null
                 val epubOpening = if (book.isEpub) EpubOpeningDuplicateTitle.find(mContent, chapter.title) else null
                 if (epubOpening != null) {
                     mContent = EpubOpeningDuplicateTitle.remove(mContent, epubOpening, positions)
                     sameTitleRemoved = true
-                } else if (matcher.find()) {
+                } else if (matcher != null && matcher.find()) {
                     positions?.removedTitle = positions?.sourceRange(0, matcher.end())
                     mContent = positions?.slice(mContent, matcher.end(), display = false) ?: mContent.substring(matcher.end())
                     sameTitleRemoved = true
@@ -166,17 +168,19 @@ class ContentProcessor private constructor(
                     val displayTitle = chapter.getDisplayTitle(
                         getTitleReplaceRules(), chineseConvert = false, replaceBook = replaceBook
                     )
-                    title = Pattern.quote(displayTitle)
-                    matcher = Pattern.compile("^(\\s|\\p{P}|${name})*${title}(\\s)*")
-                        .matcher(mContent)
-                    val displayedOpening = if (book.isEpub) EpubOpeningDuplicateTitle.find(mContent, displayTitle) else null
-                    if (displayedOpening != null) {
-                        mContent = EpubOpeningDuplicateTitle.remove(mContent, displayedOpening, positions)
-                        sameTitleRemoved = true
-                    } else if (matcher.find()) {
-                        positions?.removedTitle = positions?.sourceRange(0, matcher.end())
-                        mContent = positions?.slice(mContent, matcher.end(), display = false) ?: mContent.substring(matcher.end())
-                        sameTitleRemoved = true
+                    // 标题被替换规则清空时不能跑零长度正则，否则会吃掉正文开头的书名或标点。
+                    if (displayTitle.isNotBlank()) {
+                        val quoted = Pattern.quote(displayTitle)
+                        matcher = Pattern.compile("^(\\s|\\p{P}|${name})*${quoted}(\\s)*").matcher(mContent)
+                        val displayedOpening = if (book.isEpub) EpubOpeningDuplicateTitle.find(mContent, displayTitle) else null
+                        if (displayedOpening != null) {
+                            mContent = EpubOpeningDuplicateTitle.remove(mContent, displayedOpening, positions)
+                            sameTitleRemoved = true
+                        } else if (matcher.find()) {
+                            positions?.removedTitle = positions?.sourceRange(0, matcher.end())
+                            mContent = positions?.slice(mContent, matcher.end(), display = false) ?: mContent.substring(matcher.end())
+                            sameTitleRemoved = true
+                        }
                     }
                 }
             } catch (e: Exception) {

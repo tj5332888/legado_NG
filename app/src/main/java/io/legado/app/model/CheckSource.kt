@@ -12,7 +12,8 @@ object CheckSource {
     var keyword = "我的"
 
     //校验设置
-    var timeout = CacheManager.getLong("checkSourceTimeout") ?: 180000L
+    // 旧版本可能写入 0 等非法值：直接用会让批量校验全部秒超时，回退到默认超时。
+    var timeout = CacheManager.getLong("checkSourceTimeout")?.takeIf { it > 0L } ?: 180000L
     var wSourceComment = CacheManager.get("wSourceComment")?.toBoolean() ?: true
     var checkDomain = CacheManager.get("checkDomain")?.toBoolean() ?: false
     var checkSearch = CacheManager.get("checkSearch")?.toBoolean() ?: true

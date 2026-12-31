@@ -201,15 +201,16 @@ class CheckSourceService : BaseService() {
                 source.respondTime = Debug.getRespondTime(source.bookSourceUrl)
                 return
             }
-            when (throwable) {
-                is TimeoutCancellationException -> source.addGroup("校验超时")
-                is ScriptException, is WrappedException -> source.addGroup("js失效")
-                !is NoStackTraceException -> source.addGroup("网站失效")
-            }
+            checkFailureGroup(throwable)?.let(source::addGroup)
             if (CheckSource.wSourceComment) {
                 source.addErrorComment(throwable)
             }
-            val message = throwable.localizedMessage.orEmpty().ifBlank {
+            val unwrapped = throwable.unwrapRhino()
+            val message = if (unwrapped !== throwable) {
+                unwrapped.localizedMessage
+            } else {
+                throwable.localizedMessage
+            }.orEmpty().ifBlank {
                 throwable.javaClass.simpleName
             }
             Debug.updateFinalMessage(source.bookSourceUrl, "校验失败:$message")

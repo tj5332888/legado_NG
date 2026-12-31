@@ -307,14 +307,45 @@ open class WebDav(
      * @param replaceExisting 是否替换本地的同名文件
      */
     @Throws(WebDavException::class)
-    suspend fun downloadTo(savedPath: String, replaceExisting: Boolean) {
+    suspend fun downloadTo(savedPath: String, replaceExisting: Boolean): Unit = withContext(IO) {
         val file = File(savedPath)
         if (file.exists() && !replaceExisting) {
-            return
+            return@withContext
         }
-        downloadInputStream().use { byteStream ->
-            FileOutputStream(file).use {
-                byteStream.copyTo(it)
+        val parentDir = file.absoluteFile.parentFile
+            ?: throw WebDavException("下载目标目录无效")
+        if (!parentDir.exists() && !parentDir.mkdirs()) {
+            throw WebDavException("无法创建下载目标目录")
+        }
+        // 先写入同目录临时文件，完整下载并关闭后再替换目标文件，
+        // 避免断流/取消时留下半截压缩包覆盖旧文件或被误判为已存在。
+        val tempFile = File.createTempFile(".${file.name}.", ".part", parentDir)
+        var completed = false
+        try {
+            downloadInputStream().use { byteStream ->
+                FileOutputStream(tempFile).use { output ->
+                    byteStream.copyTo(output)
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                java.nio.file.Files.move(
+                    tempFile.toPath(),
+                    file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            } else {
+                if (file.exists() && !file.delete()) {
+                    throw WebDavException("无法替换已存在的下载文件")
+                }
+                if (!tempFile.renameTo(file)) {
+                    throw WebDavException("下载完成后保存文件失败")
+                }
+            }
+            completed = true
+        } finally {
+            if (!completed && tempFile.exists()) {
+                runCatching { tempFile.delete() }
             }
         }
     }

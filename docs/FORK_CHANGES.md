@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `434e79e4c` | 修复 `JsExtensions.getZipByteArrayContent`（书源 `java.getZipByteArrayContent`）while 循环内重复调用 `nextEntry` 导致索引为奇数的 zip 条目被跳过找不到的问题，并改走带 `maxBytes` 上限的 `ZipUtils.readEntryBytes` 流式读取；顺带修 `ZipUtils.unZipToPath` 用字符串 `startsWith` 校验路径可被 `../restore_evil` 同前缀兄弟目录绕过的隐患（改按段 `Path.startsWith`）并清理死分支。新增纯 JVM 测试 3 条 |
 | `3e168f333` | 核对 HapeLee `502f7fbe1` 修复导入配置颜色串未兜底崩溃：`ReadBookConfig` 的阴影/下划线/背景色解析都有 `runCatching`/try 保护，唯独每次绘制都调的 `initColorInt`（正文三色）与 `initAccentColorInt`（强调色三色）裸调 `toColorInt()`，导入非法颜色串后 `Color.parseColor` 抛异常让阅读器反复崩溃；包 `runCatching` 回落原默认色。顺带把 `TextChapterLayout` 的 `matcher.group(1)!!` 改为 `?: continue`（参考 `63daf5d84`）。新增测试 2 条，相关 5 条通过 |
 | `0f5f2828c` | 参考 HapeLee `ad1b2390b` 修复超过 2GB 的 EPUB/ZIP 后半部章节打不开：原 `AndroidZipEntry.offset` 为 `int` 且中央目录 `CENOFF` 用有符号 `readLeInt` 读取（>0x7FFFFFFF 变负数导致 `seek` 负偏移），改为 `long` + `readLeUInt32` 无符号 32 位读取（同步统一 EOCD/签名/CRC/大小读取）；顺带修 `PfdHelper.readFully` 在 `Os.read` 返回 `0`（EOF）时死循环的问题（改为 `count<=0` 抛 EOF）。新增纯 JVM 测试 3 条，`modules:book` 共 9 条通过 |
 | `3ab73b15f` | 补齐 MCP 净化规则写接口缓存刷新：`settings_replace_rule_upsert`/`delete`/`set_enabled` 及 `BookshelfMcpTools` 的规则写入/草稿应用/回滚原先直接改 DAO 不刷新 `ContentProcessor` 内存快照（第 21 轮只修了 Web 控制器），导致正在阅读/朗读时规则不生效直到重进；在 6 个写路径补 `ContentProcessor.upReplaceRules()`。新增真实 Room 缓存一致性测试 1 条 |
@@ -106,6 +107,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010105`，versionCode `28177`，
-  文件名 `legado-ng-feature-release-3.27.010105-vc28177.apk`，
-  APK SHA-256 `800E72149513D9A28C763AE230041D37EF941EF2ED6A9EF684755F5FF4364254`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010105`，versionCode `28179`，
+  文件名 `legado-ng-feature-release-3.27.010105-vc28179.apk`，
+  APK SHA-256 `EE5AE1A8077A081D97A8210B8B7F7658CA097C8D0E7D657E5218DC3F2876ABFD`。

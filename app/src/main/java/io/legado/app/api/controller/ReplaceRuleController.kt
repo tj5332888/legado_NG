@@ -31,6 +31,7 @@ object ReplaceRuleController {
             }
             appDb.replaceRuleDao.insert(rule)
             io.legado.app.help.book.ContentProcessor.upReplaceRules()
+            returnData.setData(rule)
         }
         return returnData
     }
@@ -45,6 +46,7 @@ object ReplaceRuleController {
         } else {
             appDb.replaceRuleDao.delete(rule)
             io.legado.app.help.book.ContentProcessor.upReplaceRules()
+            returnData.setData(rule)
         }
         return returnData
     }

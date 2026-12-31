@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `c6b1db463` | 参考 LegadoTeam `7ce059edc`/`daeabb071` 修复 MOBI/AZW3 解析：KF8 最后一章 `nextHref` 解析不到时不再返回空串（读到本节末尾，修掉最后一章丢首段正文），`parsePosURI` 用 `toIntOrNull` 防溢出；KF6 无分页标记的书 `nextStart < available` 生成单节不再目录为空，并防 EOF 重复扫描。新增纯 JVM `Kf8SectionAssemblyTest` 4 条 |
 | `f820a0417` | 参考 LegadoTeam `4fc576ae3` 修复后台 WebView 并发串结果：`result` 原先写入共享键 `webview_result` 再读回，并发任务覆盖互串；改为每个任务独立 `RuleResultBridge` 桥注入并在 `WebViewPool` 清理列表登记。新增 `BackstageWebViewResultBridgeTest` 2 条 |
 | `fec0450e1` | 参考 LegadoTeam `17fcac86a` 把 `RhinoClassShutter` 72 项黑名单 `listOf(...)` 改为 `buildList { add(...) }`，规避 Android 6 压缩包大 vararg 数组初始化失败导致书源脚本初始化失败；黑名单内容不变，策略测试 15 条通过 |
 | `7548860c3` | 参考 LegadoTeam PR #1593/#1598 子项：`BaseService` 增加可覆写 `stopOnTaskRemoved`，`DownloadService` 在仍有未完成更新包（带 SHA-256）下载时划掉最近任务不停服务（保证后台下完能校验并唤起安装）；订阅拦截 Set-Cookie 改按最终跳转 URL 写入并用 `use` 确保关闭响应。新增 `BaseServiceTaskRemovedTest` 2 条 |
@@ -73,6 +74,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2026-12-31 最新稳定包（由 `fec0450e1` 构建）：versionName `3.26.123123`，versionCode `28121`，
-  文件名 `legado-ng-feature-release-3.26.123123-vc28121.apk`，
-  APK SHA-256 `67861AAB9A547DF621BF48209B08B2075D52404E934A084C240427A5AE61BD77`。
+- 2027-01-01 最新稳定包（由 `c6b1db463` 构建）：versionName `3.27.010100`，versionCode `28123`，
+  文件名 `legado-ng-feature-release-3.27.010100-vc28123.apk`，
+  APK SHA-256 `C69DF1E63B0E2E210503B52CF94A419758C0953F44B2D6A34B1C15D5FB297506`。

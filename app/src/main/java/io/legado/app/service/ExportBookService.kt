@@ -28,6 +28,7 @@ import io.legado.app.help.book.menuCapabilities
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.ExportContentImageProcessor
 import io.legado.app.help.book.getExportFileName
+import io.legado.app.help.book.normalizeExportFileName
 import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.EpubReadStylePackage
@@ -347,9 +348,9 @@ class ExportBookService : BaseService() {
                         fileDoc.createFileIfNotExist(
                             "${it.index}-${MD5Utils.md5Encode16(it.src)}.jpg",
                             subDirs = arrayOf(
-                                "${book.name}_${book.author}".normalizeFileName().ifBlank { "book" },
+                                normalizeExportFileName("${book.name}_${book.author}", fallback = "book"),
                                 "images",
-                                it.chapterTitle.normalizeFileName().ifBlank { "chapter" }
+                                normalizeExportFileName(it.chapterTitle, fallback = "chapter")
                             )
                         ).writeFile(vFile)
                     }

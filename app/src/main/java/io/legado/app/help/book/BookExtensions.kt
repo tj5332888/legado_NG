@@ -340,9 +340,41 @@ object BookExportFileNameRules {
     }
 }
 
+private const val EXPORT_NAME_BYTES = 200
+private const val EXPORT_TAIL_BYTES = 48
+private val exportReservedDeviceName = Regex("CON|PRN|AUX|NUL|(?:COM|LPT)[1-9]", RegexOption.IGNORE_CASE)
+
+/**
+ * 清洗文件名/目录名并按 UTF-8 字节数安全限长（默认 200 字节，为文件系统 255 字节上限留余量）：
+ * 超长时用 MD5 标记连接首尾并保留尾部（卷号/分册序号），且不切裂 UTF-8 多字节字符。
+ */
+internal fun normalizeExportFileName(
+    raw: String,
+    fallback: String = "book",
+    maxBytes: Int = EXPORT_NAME_BYTES,
+): String {
+    var base = raw.normalizeFileName().ifBlank { fallback }
+    if (exportReservedDeviceName.matches(base)) {
+        base = "${base}_"
+    }
+    val bytes = base.encodeToByteArray()
+    if (bytes.size <= maxBytes) return base
+    val marker = "-${io.legado.app.utils.MD5Utils.md5Encode16(base)}-"
+    val tailTarget = minOf(EXPORT_TAIL_BYTES, bytes.size / 4)
+    val headTarget = maxOf(1, maxBytes - marker.toByteArray(Charsets.UTF_8).size - tailTarget)
+    var head = headTarget.coerceAtMost(bytes.size)
+    var tail = (bytes.size - tailTarget).coerceIn(0, bytes.size)
+    while (head > 0 && (bytes[head].toInt() and 0xc0) == 0x80) head--
+    while (tail < bytes.size && (bytes[tail].toInt() and 0xc0) == 0x80) tail++
+    val headStr = bytes.decodeToString(0, head)
+    val tailStr = bytes.decodeToString(tail, bytes.size)
+    return headStr + marker + tailStr
+}
+
 internal fun safeExportFileName(rawBase: String?, fallbackBase: String, suffix: String): String {
     val base = rawBase?.takeIf { it.isNotBlank() } ?: fallbackBase
-    return "${base.normalizeFileName().ifBlank { "未命名" }}.$suffix"
+    val safeBase = normalizeExportFileName(base, fallback = "未命名")
+    return "$safeBase.$suffix"
 }
 
 fun Book.getExportFileName(suffix: String): String {

@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `7deb27527` | 修复 `AnalyzeByRegex.getElement` 对可选未匹配分组用 `resM.group(i)!!` 强转抛 `NullPointerException`（同文件 `getElements` 已用 `?: ""` 空安全），导致含可选组的正则走 `getString` 崩而走列表正常；并为 `getElement`/`getElements` 补 `index !in regs.indices` 数组越界保护。新增纯 JVM 测试 3 条，analyzeRule 共 16 条通过 |
 | `53f6019a3` | 补齐选择器 `ElementsSingle` 空结果集与短 token 边界：选中元素为空列表（`len=0`）时 `tag.p[:]`/`tag.p[1:]` 省略端点经负数转换和夹取会把 `-1` 混入索引集导致 `elements[-1]` 抛 `IndexOutOfBoundsException`（现 `len==0` 直接返回空集合）；`beforeRule` 为单个词（如 `class[0]`）时 `rules[1]` 越界（加 `rules.size > 1` 保护并回退 CSS 选择）。新增测试 2 条，analyzeRule 共 13 条通过 |
 | `246a81c46` | 修复选择器索引 `ElementsSingle` 区间负步长计算错误：原把 `step = -2` 当负下标加 `len` 变成 `len-2` 的大正步长，导致 `[8:2:-2]` 只返回首项丢中间项；改为传正步长 `abs(stepX)`（方向由下方 `..`/`downTo` 决定）。另修非 `[]` 分支空数字段 `l.toInt()` 与 `rus.last()` 越界对畸形索引抛 `NumberFormatException`/`NoSuchElementException` 的问题。新增纯 JVM 测试 3 条，analyzeRule 共 11 条通过 |
 | `f91fd62d7` | 修复 `AnalyzeByJSoup` 的 `@CSS:` 规则只写选择器省略 `@text`/`@属性` 后缀时 `lastIndexOf('@')` 返回 `-1` 导致 `ruleStrX.take(-1)` 抛 `IllegalArgumentException` 规则解析报错：无后缀时默认提取匹配元素 `text`，有后缀时保持原 CSS 拆分逻辑不变。新增纯 JVM 测试 2 条，相关共 6 条通过 |
@@ -115,6 +116,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010106`，versionCode `28194`，
-  文件名 `legado-ng-feature-release-3.27.010106-vc28194.apk`，
-  APK SHA-256 `345C341CDF01A746B616A5307023C86D4DD85017E7ACEBD217B29F7E5A798256`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010107`，versionCode `28196`，
+  文件名 `legado-ng-feature-release-3.27.010107-vc28196.apk`，
+  APK SHA-256 `90DAC1B7FFAB76EE6019C2B51A505F39013E1CF54E8FBE786338B7667BFE8976`。

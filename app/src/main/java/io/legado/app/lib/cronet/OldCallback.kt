@@ -13,25 +13,26 @@ class OldCallback(originalRequest: Request, mCall: Call, readTimeoutMillis: Int)
     AbsCallBack(originalRequest, mCall, readTimeoutMillis) {
 
     private val mResponseCondition = ConditionVariable()
+    private val completed = java.util.concurrent.atomic.AtomicBoolean(false)
     private var mException: IOException? = null
 
     @Throws(IOException::class)
     override fun waitForDone(urlRequest: UrlRequest): Response {
         //获取okhttp call的完整请求的超时时间
         val timeOutMs: Long = mCall.timeout().timeoutNanos() / 1000000
-        urlRequest.start()
-        startCheckCancelJob(urlRequest)
-        if (timeOutMs > 0) {
+        startTrackedRequest(urlRequest)
+        val opened = if (timeOutMs > 0) {
             mResponseCondition.block(timeOutMs)
         } else {
             mResponseCondition.block()
+            true
         }
-        //ConditionVariable 正常open或者超时open后，检查urlRequest是否完成
-        if (!urlRequest.isDone) {
-            urlRequest.cancel()
-            mException = IOException("Cronet timeout after wait " + timeOutMs + "ms")
+        // 不能用初始 urlRequest.isDone 判断：重定向后第一跳已被取消（isDone=true），
+        // 活跃的是后续跳次；超时或条件未满足时必须取消当前活跃跳次并抛错。
+        if (!opened && !completed.get()) {
+            cancelActiveRequest()
+            throw IOException("Cronet timeout after wait " + timeOutMs + "ms")
         }
-
         if (mException != null) {
             throw mException as IOException
         }
@@ -43,6 +44,7 @@ class OldCallback(originalRequest: Request, mCall: Call, readTimeoutMillis: Int)
      * @param error
      */
     override fun onError(error: IOException) {
+        completed.set(true)
         mException = error
         mResponseCondition.open()
     }
@@ -52,6 +54,7 @@ class OldCallback(originalRequest: Request, mCall: Call, readTimeoutMillis: Int)
      * @param response
      */
     override fun onSuccess(response: Response) {
+        completed.set(true)
         mResponseCondition.open()
     }
 

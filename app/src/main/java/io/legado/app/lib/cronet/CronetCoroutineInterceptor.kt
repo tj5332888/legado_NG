@@ -101,9 +101,9 @@ class CronetCoroutineInterceptor(private val cookieJar: CookieJar) : Interceptor
 
             }
 
-            val req = buildRequest(request, callBack)?.also { it.start() }
+            val req = buildRequest(request, callBack)?.also { callBack.startTrackedRequest(it) }
             coroutine.invokeOnCancellation {
-                req?.cancel()
+                callBack.cancelActiveRequest()
             }
 
 

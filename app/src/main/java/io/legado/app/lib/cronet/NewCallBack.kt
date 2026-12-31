@@ -11,6 +11,7 @@ import org.chromium.net.UrlRequest
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 @SuppressLint("ObsoleteSdkInt")
 @Keep
@@ -22,13 +23,22 @@ class NewCallBack(originalRequest: Request, mCall: Call, readTimeoutMillis: Int)
 
     @Throws(IOException::class)
     override fun waitForDone(urlRequest: UrlRequest): Response {
-        urlRequest.start()
-        startCheckCancelJob(urlRequest)
-        //DebugLog.i(javaClass.simpleName, "start ${originalRequest.method} ${originalRequest.url}")
-        return if (mCall.timeout().timeoutNanos() > 0) {
-            responseFuture.get(mCall.timeout().timeoutNanos(), TimeUnit.NANOSECONDS)
-        } else {
-            return responseFuture.get()
+        startTrackedRequest(urlRequest)
+        val timeout = mCall.timeout().timeoutNanos()
+        return try {
+            if (timeout > 0) {
+                responseFuture.get(timeout, TimeUnit.NANOSECONDS)
+            } else {
+                responseFuture.get()
+            }
+        } catch (error: InterruptedException) {
+            cancelActiveRequest()
+            Thread.currentThread().interrupt()
+            throw error
+        } catch (error: TimeoutException) {
+            // OkHttp 超时不等同于立即断开底层 Cronet 原生请求，需主动取消释放连接。
+            cancelActiveRequest()
+            throw error
         }
 
     }

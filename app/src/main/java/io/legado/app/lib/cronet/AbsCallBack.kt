@@ -49,13 +49,14 @@ abstract class AbsCallBack(
 
     var mResponse: Response
     private var followCount = 0
+    private val requestLock = Any()
+    @Volatile
     private var request: UrlRequest? = null
     private var finished = AtomicBoolean(false)
     private val canceled = AtomicBoolean(false)
     private val callbackResults = ArrayBlockingQueue<CallbackResult>(2)
     private val urlResponseInfoChain = arrayListOf<UrlResponseInfo>()
     private var cancelJob: Coroutine<*>? = null
-    private var followRedirect = false
     private var enableCookieJar = false
     private var redirectRequest: Request? = null
 
@@ -92,41 +93,50 @@ abstract class AbsCallBack(
         info: UrlResponseInfo,
         newLocationUrl: String
     ) {
-        if (followCount > MAX_FOLLOW_COUNT) {
-            request.cancel()
-            onError(IOException("Too many redirect"))
+        if (canceled.get() || mCall.isCanceled()) {
+            runCatching { request.cancel() }
             return
         }
-        if (mCall.isCanceled()) {
-            onError(IOException("Cronet Request Canceled"))
+        if (followCount > MAX_FOLLOW_COUNT) {
+            redirectRequest = null
             request.cancel()
+            onError(IOException("Too many redirect"))
             return
         }
         followCount += 1
         urlResponseInfoChain.add(info)
         val client = okHttpClient
-        if (originalRequest.url.isHttps
+        val shouldFollow = if (originalRequest.url.isHttps
             && newLocationUrl.startsWith("http://")
-            && client.followSslRedirects
         ) {
-            followRedirect = true
+            client.followSslRedirects
         } else if (!originalRequest.url.isHttps
             && newLocationUrl.startsWith("https://")
-            && client.followSslRedirects
         ) {
-            followRedirect = true
-        } else if (okHttpClient.followRedirects) {
-            followRedirect = true
+            client.followSslRedirects
+        } else {
+            client.followRedirects
         }
 
-        if (!followRedirect) {
+        if (!shouldFollow) {
+            redirectRequest = null
+            request.cancel()
             onError(IOException("Too many redirect"))
-        } else {
-            val response = toResponse(originalRequest, info, urlResponseInfoChain)
-            if (enableCookieJar) {
-                CookieManager.saveResponse(response)
+            return
+        }
+        val response = toResponse(originalRequest, info, urlResponseInfoChain)
+        if (enableCookieJar) {
+            CookieManager.saveResponse(response)
+        }
+        // Must be set before cancel(): allowDirectExecutor() may deliver onCanceled inline.
+        val nextRedirect = buildRedirectRequest(response, originalRequest.method, newLocationUrl)
+        synchronized(requestLock) {
+            if (canceled.get() || mCall.isCanceled()) {
+                runCatching { request.cancel() }
+                return
             }
-            redirectRequest = buildRedirectRequest(response, originalRequest.method, newLocationUrl)
+            redirectRequest = nextRedirect
+            this.request = request
         }
         request.cancel()
     }
@@ -198,30 +208,70 @@ abstract class AbsCallBack(
     }
 
     override fun onCanceled(request: UrlRequest?, info: UrlResponseInfo?) {
-        if (followRedirect) {
-            followRedirect = false
-            if (enableCookieJar) {
-                val newRequest = CookieManager.loadRequest(redirectRequest!!)
-                buildRequest(newRequest, this)?.start()
-            } else {
-                buildRequest(redirectRequest!!, this)?.start()
+        val redirect = synchronized(requestLock) {
+            val pending = redirectRequest
+            redirectRequest = null
+            pending
+        }
+        if (redirect != null && !canceled.get() && !mCall.isCanceled()) {
+            try {
+                // 保留跨跳移除凭据/请求体后的请求头继承，并跟踪当前活跃跳次供取消与超时使用。
+                originalRequest = if (enableCookieJar) CookieManager.loadRequest(redirect) else redirect
+                val next = createUrlRequest(originalRequest)
+                    ?: throw IOException("Cronet redirect request could not be built")
+                startHop(next)
+            } catch (error: Exception) {
+                cancelActiveRequest()
+                onError(error.asIOException())
             }
             return
         }
         canceled.set(true)
-        callbackResults.add(CallbackResult(CallbackStep.ON_CANCELED))
+        callbackResults.offer(CallbackResult(CallbackStep.ON_CANCELED))
         cancelJob?.cancel()
-        //DebugLog.i(javaClass.simpleName, "cancel[${info?.negotiatedProtocol}]${info?.url}")
         eventListener?.callEnd(mCall)
         onError(IOException("Cronet Request Canceled"))
     }
 
-    fun startCheckCancelJob(request: UrlRequest) {
+    internal open fun createUrlRequest(nextRequest: Request): UrlRequest? {
+        return buildRequest(nextRequest, this)
+    }
+
+    internal fun startTrackedRequest(first: UrlRequest) {
+        if (cancelJob == null) startCheckCancelJob()
+        try {
+            startHop(first)
+        } catch (error: Throwable) {
+            cancelJob?.cancel()
+            throw error
+        }
+    }
+
+    private fun startHop(next: UrlRequest) {
+        synchronized(requestLock) {
+            if (canceled.get() || mCall.isCanceled()) {
+                throw IOException("Cronet Request Canceled")
+            }
+            request = next
+            next.start()
+        }
+    }
+
+    internal fun cancelActiveRequest() {
+        val active = synchronized(requestLock) {
+            canceled.set(true)
+            request
+        }
+        runCatching { active?.cancel() }
+        cancelJob?.cancel()
+    }
+
+    private fun startCheckCancelJob() {
         cancelJob = Coroutine.async {
-            while (!mCall.isCanceled()) {
+            while (!mCall.isCanceled() && !canceled.get()) {
                 delay(1000)
             }
-            request.cancel()
+            if (!canceled.get()) cancelActiveRequest()
         }
     }
 

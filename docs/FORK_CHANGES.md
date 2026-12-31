@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `6e26c731f` | 参考 Max SUM `ce3a1f769`/`99817451c` 修复图片二次解密：已成品的 `data:` 图片不再跑第二次 `imageDecode` 规则；`isImageBytes` 按魔数识别格式，原图本就是图片而解密结果异常/非图时回退原图（ByteArray 与 InputStream 两个 `decode` 重载都修）。新增 `ImageUtilsDataUrlAndFallbackTest` 3 条 |
 | `3bb8a194d` | 参考 Max SUM `f1e9073e4` 修复 JS 对象/`LinkedTreeMap` 条目字段规则按字面键取值：字段规则写 `$.name` 或 `@js:` 时取空导致书/章条目被丢弃；新增 `getObjectItemResult` 按 Json/Js 模式分派，裸键行为不变。先在旧代码复现测试失败后修复，现通过 |
 | `5dd718e7d` | 参考 LegadoTeam `874a12655` 修复 TXT 目录规则导入误判：`TxtTocRule.equals` 只比 `id`，原导入比较用 `!=` 导致同 ID 内容更新被当已存在而不勾选；新增 `hasSameImportContent` 比较全部字段。新增 `TxtTocRuleImportComparisonTest` 2 条 |
 | `8bc31f11a` | 参考 LegadoTeam `8a06290a1` 在 `RhinoContext.initStandardObjects` 提前获取 `JSON` 属性完成惰性初始化，避免共享 scope 多线程首次访问 JSON 的并发初始化竞态。新增 `RhinoJsonEagerInitTest`（6 线程 300 次并发 parse/stringify） |
@@ -83,6 +84,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `5dd718e7d` 构建）：versionName `3.27.010101`，versionCode `28137`，
-  文件名 `legado-ng-feature-release-3.27.010101-vc28137.apk`，
-  APK SHA-256 `AEE2F45777F32ED3579D6F879EB9AC8059ABC2DB09E6CBD896E6DB6C5976B87B`。
+- 2027-01-01 最新稳定包（由 `6e26c731f` 构建）：versionName `3.27.010101`，versionCode `28139`，
+  文件名 `legado-ng-feature-release-3.27.010101-vc28139.apk`，
+  APK SHA-256 `B4F619976E38D2742316619C15BDCA2457166EC0C5C7EE504DE25C1262E461F9`。

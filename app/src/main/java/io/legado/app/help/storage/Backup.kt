@@ -259,17 +259,20 @@ object Backup {
         }
         check(ZipUtils.zipFiles(paths, zipFilePath)) { "备份打包失败" }
         run {
+            val sourceZip = File(zipFilePath)
             when {
                 path.isNullOrBlank() -> {
-                    copyBackup(context.getExternalFilesDir(null)!!, backupFileName)
+                    copyBackup(sourceZip, context.getExternalFilesDir(null)!!, backupFileName)
                 }
 
                 path.isContentScheme() -> {
-                    copyBackup(context, path.toUri(), backupFileName)
+                    val treeDoc = DocumentFile.fromTreeUri(context, path.toUri())
+                        ?: throw NoStackTraceException("无法打开备份目录")
+                    copyBackup(sourceZip, treeDoc, backupFileName)
                 }
 
                 else -> {
-                    copyBackup(File(path), backupFileName)
+                    copyBackup(sourceZip, File(path), backupFileName)
                 }
             }
             try {
@@ -297,33 +300,6 @@ object Backup {
                 LogUtils.d(TAG, "阅读备份 $fileName 写入大小 ${file.length()}")
             } else {
                 LogUtils.d(TAG, "阅读备份 $fileName 列表为空")
-            }
-        }
-    }
-
-    @Throws(Exception::class)
-    @Suppress("SameParameterValue")
-    private fun copyBackup(context: Context, uri: Uri, fileName: String) {
-        val treeDoc = DocumentFile.fromTreeUri(context, uri)!!
-        treeDoc.findFile(fileName)?.delete()
-        val fileDoc = treeDoc.createFile("", fileName)
-            ?: throw NoStackTraceException("创建文件失败")
-        val outputS = fileDoc.openOutputStream()
-            ?: throw NoStackTraceException("打开OutputStream失败")
-        outputS.use {
-            FileInputStream(zipFilePath).use { inputS ->
-                inputS.copyTo(outputS)
-            }
-        }
-    }
-
-    @Throws(Exception::class)
-    @Suppress("SameParameterValue")
-    private fun copyBackup(rootFile: File, fileName: String) {
-        FileInputStream(File(zipFilePath)).use { inputS ->
-            val file = FileUtils.createFileIfNotExist(rootFile, fileName)
-            FileOutputStream(file).use { outputS ->
-                inputS.copyTo(outputS)
             }
         }
     }

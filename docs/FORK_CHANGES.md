@@ -34,6 +34,8 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `4bf2a13ca` | 参考 HapeLee `bbb792809` 空标题防护：章节标题或替换后标题为空时不构造去重标题正则，避免零长度正则误吞正文首句开头的书名/标点；保留显式图片改删规则设计不变。新增 `BlankDuplicateTitleTest` |
+| `c782fb72e` | 参考 HapeLee `ed7abaf01` 为 `ReadBookConfig` 5 个关键 getter 加边界保护（`textSize<=0`→18、`bgAlpha` 限 0..100、`letterSpacing` 非有限→0.1、`lineSpacingExtra<0`→12 且保留合法 0、`titleSegScaling` 非法→1），防导入异常排版配置导致正文不可见。新增 `ReadBookConfigBoundsTest` |
 | `12e204c28` | 参考 HapeLee `0042f2b4c` 修复 WebDAV 探测误报：原 `WebDav.check()` 网络异常默认返回 `true`（服务器断连也当授权可用）；改为默认 `false`，同时 `AppWebDav.upConfig` 探测失败时保持 `authorization=null` 但**绝不删除已存密码**（避免断网启动抹密码）。新增 `WebDavCheckTest` 3 条 |
 | `592bb4aa1` | 参考 HapeLee `464e5c396` 补齐净化规则缓存失效：Web API `ReplaceRuleController` 保存/删除、旧数据导入 `ImportOldData`、备份恢复 `Restore` 四处直写 `replaceRuleDao` 时补调 `ContentProcessor.upReplaceRules()`（原只覆盖了编辑页/ViewModel 路径，导致这几处改规则后不重启不生效） |
 | `647ac1a26` | 参考 Max SUM `284a28a5e` 为剩余非会话代码编辑入口（AI 模板/字典/替换规则/段评图标）加 `CodeEditTextTransport`：超 32k 字符文本走进程内纯内存缓存只传 key，避免 Binder 事务过大触发 `TransactionTooLargeException`；源编辑字段原本已有会话存储不受影响。另加 `TextPage.containPos` 空表保护。新增测试 3 条 |
@@ -89,6 +91,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `12e204c28` 构建）：versionName `3.27.010102`，versionCode `28148`，
-  文件名 `legado-ng-feature-release-3.27.010102-vc28148.apk`，
-  APK SHA-256 `800B59E3FABB28FD0177CE5394FE10A56A982173897165236E0F58555B1385F1`。
+- 2027-01-01 最新稳定包（由 `c782fb72e` 构建）：versionName `3.27.010102`，versionCode `28151`，
+  文件名 `legado-ng-feature-release-3.27.010102-vc28151.apk`，
+  APK SHA-256 `29758D9670613C0184B88997304F4967E7BEEE5DCEB02BC163F53B50EA0C2095`。

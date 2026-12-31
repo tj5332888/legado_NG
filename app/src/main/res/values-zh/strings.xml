@@ -1445,6 +1445,9 @@
     <string name="paste_source">粘贴源</string>
     <string name="source_rule_s">源规则说明</string>
     <string name="check_update">检查更新</string>
+    <string name="update_access_denied">版本查询被拒绝（403），请稍后重试或切换网络</string>
+    <string name="update_rate_limited">GitHub 请求已限流（%1$d），请稍后重试</string>
+    <string name="update_rate_limited_wait">GitHub 请求已限流（%1$d），请在 %2$d 分钟后重试</string>
     <string name="camera_scan">扫描二维码</string>
     <string name="scan_image">扫描本地图片</string>
     <string name="rule_summary">规则说明</string>

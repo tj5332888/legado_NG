@@ -1418,6 +1418,9 @@
     <string name="paste_source">Paste source</string>
     <string name="source_rule_s">Source rules description</string>
     <string name="check_update">Check for Updates</string>
+    <string name="update_access_denied">Update check was denied (403). Try again later or switch networks</string>
+    <string name="update_rate_limited">GitHub request was rate-limited (%1$d). Please try again later</string>
+    <string name="update_rate_limited_wait">GitHub request was rate-limited (%1$d). Try again in %2$d minutes</string>
     <string name="camera_scan">Scan QR code</string>
     <string name="scan_image">Scan local images</string>
     <string name="rule_summary">Rules description</string>

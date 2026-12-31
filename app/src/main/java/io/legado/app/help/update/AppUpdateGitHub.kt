@@ -1,6 +1,7 @@
 package io.legado.app.help.update
 
 import androidx.annotation.Keep
+import io.legado.app.R
 import io.legado.app.constant.AppConst
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
@@ -16,6 +17,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import okhttp3.Response
+import splitties.init.appCtx
 
 @Keep
 @Suppress("unused")
@@ -52,8 +55,13 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
                 lastError = error
             }
         }
+        val detail = lastError?.localizedMessage
         throw NoStackTraceException(
-            lastError?.localizedMessage?.let { "获取新版本出错 $it" } ?: "获取新版本出错"
+            when {
+                lastError is NoStackTraceException && !detail.isNullOrBlank() -> detail
+                !detail.isNullOrBlank() -> "获取新版本出错 $detail"
+                else -> "获取新版本出错"
+            }
         )
     }
 
@@ -93,13 +101,24 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
         }
         res.use {
             if (!it.isSuccessful) {
-                throw NoStackTraceException("获取新版本出错(${it.code})")
+                throw NoStackTraceException(it.updateFailureMessage())
             }
             val body = it.body.text()
             if (body.isBlank()) {
                 throw NoStackTraceException("获取新版本出错")
             }
             return body
+        }
+    }
+
+    private fun Response.updateFailureMessage(): String {
+        val limit = gitHubUpdateRateLimit(code, headers)
+        return when {
+            limit?.minutes != null ->
+                appCtx.getString(R.string.update_rate_limited_wait, code, limit.minutes)
+            limit != null -> appCtx.getString(R.string.update_rate_limited, code)
+            code == 403 -> appCtx.getString(R.string.update_access_denied)
+            else -> "获取新版本出错($code)"
         }
     }
 

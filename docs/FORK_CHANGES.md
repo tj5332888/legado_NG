@@ -34,6 +34,8 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `956bc8348` | 参考 LegadoTeam `#1509` 并深挖修复书源代理配置：header 中 `Proxy` 大小写/空格不识别且原样当 HTTP 头发出；`getProxyClient` 对无 scheme 代理串 `ms.first()` 抛 `NoSuchElementException` 崩请求、认证正则把标准 `user:pass@host:port` 解析错。改为 `parseProxyConfig` 支持无 scheme/大小写/标准与旧版两种认证/IPv6，非法输入回退默认网络不崩，`extractProxyOption` 忽略大小写剥离 `proxy` 头。新增测试 |
+| `6925b2d03` | 参考 LegadoTeam `#1475` 修复 `Debug` 用 `++`/`--` 直接调试目录/正文时 `book.bookUrl`/`name`/`type` 与 `chapter.baseUrl`/`bookUrl` 全为空（JS 书源读不到书籍地址、相对图片链接无拼接基准）：新增 `buildDirectBookDebug` 完整填充。相关测试共 37 条通过 |
 | `fc3096c79` | 参考 Legado_Max `e60567421` 修复 `data:` 图片与本地路径路由：原 `LegadoDataUrlLoader` 对非漫画返回 null 导致普通书籍/封面 `data:` 图片落入 OkHttp 报非法 scheme，正则不含换行导致跨行 base64 被截断损坏，`FilePathLoader.handles` 恒 true 拦截 http/data URI 致预加载回退必失败；改为全类型支持、新增严格 RFC2397 `decodeDataUrl()`、`OkHttpStreamFetcher` 兜底解析出的 `data:`、本地加载器排除非本地 scheme。新增测试 4 条 |
 | `0375711de` | 参考 LegadoTeam `#1630` 修复 `SharedJsScope` 并发竞态：原 `getScope` 无锁双检并发首建多个独立 scope（全局状态互相丢失）且 `refreshJSLib` 期间慢下载会把旧库回写到 `scopeMap`/`aCache`；改为按 key 创建锁保证同 key 同实例，加 jsLib 代际计数防陈旧下载回写缓存。新增测试 2 条，相关共 28 条通过 |
 | `9a46f1a3a` | 参考 HapeLee `67db72399` 修复排版配置非原子写丢配置：`ReadBookConfig.save()` 原先 `delete` 再 `writeText`（杀进程或并发写会丢全部排版预设/留半截 JSON）；新增 `FileUtils.writeTextAtomic`（同目录 `.tmp` 直写并校验字节数 + `Files.move(REPLACE_EXISTING)` 原子覆盖，失败抛异常且保留旧文件）。新增测试 2 条，相关共 39 条通过 |
@@ -98,6 +100,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010103`，versionCode `28163`，
-  文件名 `legado-ng-feature-release-3.27.010103-vc28163.apk`，
-  APK SHA-256 `613A6867EFB78429E8C17D728C6501C5B6F9A277494D01395C68C2C636304D35`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010103`，versionCode `28166`，
+  文件名 `legado-ng-feature-release-3.27.010103-vc28166.apk`，
+  APK SHA-256 `E339985C52057BF5C5D25259F8E26252BADDF7CD1D8EC25516EA28F75AD4E8CF`。

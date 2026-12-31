@@ -14,6 +14,7 @@ import io.legado.app.utils.GSON
 import kotlinx.coroutines.CancellationException
 import org.htmlunit.corejs.javascript.Function
 import org.htmlunit.corejs.javascript.Parser
+import org.htmlunit.corejs.javascript.Undefined
 import org.htmlunit.corejs.javascript.Scriptable
 import org.htmlunit.corejs.javascript.ScriptableObject
 import org.htmlunit.corejs.javascript.ast.FunctionCall
@@ -30,6 +31,19 @@ object JsSourceConfig {
 
     private const val CONFIG_PROPERTY = "config"
     private const val LEGACY_CONFIG_PROPERTY = "source"
+
+    /**
+     * 导入期需要遮蔽的 Java 互操作全局入口。
+     * getRuntimeScope 链到 initStandardObjects 的标准顶层,HtmlUnit Rhino 自带
+     * java/Packages 桥;导入期沙箱约定导入脚本不得触碰运行时绑定,这里统一遮蔽。
+     */
+    private val javaInteropGlobals = listOf(
+        "java",
+        "Packages",
+        "importClass",
+        "importPackage",
+        "JavaAdapter",
+    )
 
     val requiredFunctions = listOf("search", "getChapters", "getContent")
     private val fileSourceRequiredFunctions = listOf("search", "getBookInfo")
@@ -68,6 +82,9 @@ object JsSourceConfig {
         val scope = RhinoScriptEngine.getRuntimeScope(buildScriptBindings { values ->
             values[JsSourceLibraryReference.SUPPORT_BINDING] = JsSourceLibraryReference.VERSION
         })
+        javaInteropGlobals.forEach { name ->
+            ScriptableObject.putProperty(scope, name, Undefined.instance)
+        }
         SharedJsScope.installCryptoJs(scope, coroutineContext)
         try {
             RhinoScriptEngine.eval(text, scope, coroutineContext)

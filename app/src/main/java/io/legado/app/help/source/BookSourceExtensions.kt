@@ -31,6 +31,12 @@ private val mutexMap by lazy { ConcurrentHashMap<String, Mutex>() }
 private val exploreKindsMap by lazy { ConcurrentHashMap<String, List<ExploreKind>>() }
 private val aCache by lazy { ACache.get("explore") }
 
+private fun obtainExploreInfoMap(sourceUrl: String): InfoMap {
+    return ExploreInfoStore.infoMapList[sourceUrl] ?: InfoMap(sourceUrl).also {
+        ExploreInfoStore.infoMapList.put(sourceUrl, it)
+    }
+}
+
 private fun BookSource.getExploreKindsKey(): String {
     return MD5Utils.md5Encode(bookSourceUrl + exploreUrl)
 }
@@ -58,34 +64,37 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
             kotlin.runCatching {
                 val ruleStr = when {
                     exploreUrl.startsWith("@js:", true) -> {
-                        aCache.getAsString(exploreKindsKey)?.takeIf { it.isNotBlank() } ?: run {
-                            val exploreInfoMap = ExploreInfoStore.infoMapList[bookSourceUrl] ?: InfoMap(bookSourceUrl).also {
-                                ExploreInfoStore.infoMapList.put(bookSourceUrl, it)
+                        val exploreInfoMap = obtainExploreInfoMap(bookSourceUrl)
+                        aCache.getAsString(exploreKindsKey)
+                            ?.takeIf { it.isNotBlank() && exploreInfoMap.hasPersisted() }
+                            ?: run {
+                                runScriptWithContext {
+                                    evalJS(exploreUrl.substring(4)) {
+                                        put("infoMap", exploreInfoMap)
+                                    }.toString().trim()
+                                }.also {
+                                    ensureActive()
+                                    aCache.put(exploreKindsKey, it)
+                                    // 分类结果有缓存而 infoMap 不落盘时，重启后读分类脚本不再执行会丢失筛选参数。
+                                    exploreInfoMap.saveNow()
+                                }
                             }
-                            runScriptWithContext {
-                                evalJS(exploreUrl.substring(4)) {
-                                    put("infoMap", exploreInfoMap)
-                                }.toString().trim()
-                            }.also {
-                                ensureActive()
-                                aCache.put(exploreKindsKey, it)
-                            }
-                        }
                     }
                     exploreUrl.startsWith("<js>", true) -> {
-                        aCache.getAsString(exploreKindsKey)?.takeIf { it.isNotBlank() } ?: run {
-                            val exploreInfoMap = ExploreInfoStore.infoMapList[bookSourceUrl] ?: InfoMap(bookSourceUrl).also {
-                                ExploreInfoStore.infoMapList.put(bookSourceUrl, it)
+                        val exploreInfoMap = obtainExploreInfoMap(bookSourceUrl)
+                        aCache.getAsString(exploreKindsKey)
+                            ?.takeIf { it.isNotBlank() && exploreInfoMap.hasPersisted() }
+                            ?: run {
+                                runScriptWithContext {
+                                    evalJS(exploreUrl.substring(4, exploreUrl.lastIndexOf("<"))) {
+                                        put("infoMap", exploreInfoMap)
+                                    }.toString().trim()
+                                }.also {
+                                    ensureActive()
+                                    aCache.put(exploreKindsKey, it)
+                                    exploreInfoMap.saveNow()
+                                }
                             }
-                            runScriptWithContext {
-                                evalJS(exploreUrl.substring(4, exploreUrl.lastIndexOf("<"))) {
-                                    put("infoMap", exploreInfoMap)
-                                }.toString().trim()
-                            }.also {
-                                ensureActive()
-                                aCache.put(exploreKindsKey, it)
-                            }
-                        }
                     }
                     else -> exploreUrl
                 }

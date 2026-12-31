@@ -26,6 +26,9 @@ class InfoMap(val sourceUrl: String): MutableMap<String, String> {
         saveTime = time
     }
 
+    /** 是否曾落盘过（即使内容为空），用于区分 writer 从未执行与持久化内容为空。 */
+    fun hasPersisted(): Boolean = CacheManager.get("infoMap_${sourceUrl}") != null
+
     fun saveNow() {
         val json = GSON.toJson(actualMap)
         CacheManager.put("infoMap_${sourceUrl}", json, saveTime)

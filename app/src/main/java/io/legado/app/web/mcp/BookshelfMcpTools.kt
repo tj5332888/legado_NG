@@ -2121,6 +2121,7 @@ object BookshelfMcpTools {
         } else {
             emptyList()
         }
+        if (insertedIds.isNotEmpty()) ContentProcessor.upReplaceRules()
         return toolResult(
             ok = validRules.isNotEmpty(),
             upstreamEndpoint = if (draft) {
@@ -2149,6 +2150,7 @@ object BookshelfMcpTools {
             it.isEnabled = enabled
             appDb.replaceRuleDao.update(it)
         }
+        if (rules.isNotEmpty()) ContentProcessor.upReplaceRules()
         return toolResult(
             ok = true,
             upstreamEndpoint = "native://bookshelf/replaceRuleDraftApply",
@@ -2170,6 +2172,7 @@ object BookshelfMcpTools {
         val rules = appDb.replaceRuleDao.findByIds(*ids.toLongArray())
         if (rules.isNotEmpty()) {
             appDb.replaceRuleDao.delete(*rules.toTypedArray())
+            ContentProcessor.upReplaceRules()
         }
         return toolResult(
             ok = true,

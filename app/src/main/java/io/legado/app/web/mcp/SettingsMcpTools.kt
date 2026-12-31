@@ -6,6 +6,7 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.DictRule
 import io.legado.app.data.entities.ReplaceRule
 import io.legado.app.data.entities.TxtTocRule
+import io.legado.app.help.book.ContentProcessor
 import io.legado.app.utils.GSON
 
 object SettingsMcpTools {
@@ -374,6 +375,7 @@ object SettingsMcpTools {
         if (rule.name.isBlank()) throw IllegalArgumentException("rule.name is required")
         rule.checkValid()
         val ids = appDb.replaceRuleDao.insert(rule)
+        ContentProcessor.upReplaceRules()
         val id = ids.firstOrNull()?.takeIf { it > 0 } ?: rule.id
         return toolResult(
             true,
@@ -387,6 +389,7 @@ object SettingsMcpTools {
         val rules = appDb.replaceRuleDao.findByIds(*ids.toLongArray())
         if (rules.isNotEmpty()) {
             appDb.replaceRuleDao.delete(*rules.toTypedArray())
+            ContentProcessor.upReplaceRules()
         }
         return toolResult(
             true,
@@ -402,6 +405,7 @@ object SettingsMcpTools {
         if (rules.isNotEmpty()) {
             rules.forEach { it.isEnabled = enabled }
             appDb.replaceRuleDao.update(*rules.toTypedArray())
+            ContentProcessor.upReplaceRules()
         }
         return toolResult(
             true,

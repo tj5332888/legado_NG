@@ -61,13 +61,12 @@ object ReadingPaceController {
     /** 每个书源上一次取到的正文长度，用于间隔的长度自适应 */
     private val lastContentLength = ConcurrentHashMap<String, Int>()
 
-    /** 当前等待提示，供通知栏展示；无等待时为 null */
-    @Volatile
-    private var waitingText: String? = null
+    /** 正在等待的书源及其剩余等待毫秒；不同书源可并行等待，不能共用一个可被彼此清空的文案。 */
+    private val waitingBySource = ConcurrentHashMap<String, Long>()
 
     /** 通知栏用的一行状态，例如「节奏等待:3s」 */
     val statusText: String?
-        get() = waitingText
+        get() = waitingBySource.values.maxOrNull()?.let(::formatWaiting)
 
     /**
      * 取得一次受节奏约束的请求机会。同一书源串行，不同书源仍可并行。
@@ -141,7 +140,7 @@ object ReadingPaceController {
     private suspend fun awaitTurn(sourceKey: String) {
         val quietWait = quietHoursWaitMillis()
         if (quietWait > 0L) {
-            sleep(quietWait)
+            sleep(sourceKey, quietWait)
         }
         val target = nextIntervalMillis(sourceKey)
         val lastFinish = lastFinishTime[sourceKey] ?: 0L
@@ -151,7 +150,7 @@ object ReadingPaceController {
         val elapsed = System.currentTimeMillis() - lastFinish
         val remaining = target - elapsed
         if (remaining > 0L) {
-            sleep(remaining)
+            sleep(sourceKey, remaining)
         }
     }
 
@@ -172,12 +171,12 @@ object ReadingPaceController {
         return interval
     }
 
-    private suspend fun sleep(millis: Long) {
-        waitingText = formatWaiting(millis)
+    private suspend fun sleep(sourceKey: String, millis: Long) {
+        waitingBySource[sourceKey] = millis
         try {
             delay(millis)
         } finally {
-            waitingText = null
+            waitingBySource.remove(sourceKey, millis)
         }
     }
 

@@ -6,12 +6,15 @@ import io.legado.app.help.config.AppConfig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,7 +55,7 @@ class ReadingPaceControllerTest {
 
     /** 控制器是常驻 object，四个 per-source 表跨用例必须清空，否则计数/上次时间串味。 */
     private fun resetControllerState() {
-        listOf("sourceGates", "lastFinishTime", "chapterCounter", "lastContentLength")
+        listOf("sourceGates", "lastFinishTime", "chapterCounter", "lastContentLength", "waitingBySource")
             .forEach { ctrlField<MutableMap<String, *>>(it).clear() }
     }
 
@@ -128,6 +131,35 @@ class ReadingPaceControllerTest {
         assertTrue(entered.await(500, TimeUnit.MILLISECONDS))
         gate.complete(Unit)
         withTimeout(3000) { a.join(); b.join() }
+    }
+
+    @Test
+    fun concurrentWaitersKeepStatusUntilLastOneFinishes() = runBlocking {
+        AppConfig.cachePaceManualEnabled = true
+        AppConfig.readingPaceMinInterval = 1000
+        AppConfig.readingPaceMaxInterval = 1000
+        val now = System.currentTimeMillis()
+        val lastFinish = ctrlField<MutableMap<String, Long>>("lastFinishTime")
+        // 慢书源还要等约 1s；快书源已经等了 800ms，只剩约 200ms。
+        lastFinish["status-slow"] = now
+        lastFinish["status-fast"] = now - 800
+
+        val slow = async(Dispatchers.Default) {
+            ReadingPaceController.withPacedTurn("status-slow") { 1 }
+        }
+        withTimeout(1500) {
+            while (ReadingPaceController.statusText == null) delay(5)
+        }
+        val fast = async(Dispatchers.Default) {
+            ReadingPaceController.withPacedTurn("status-fast") { 2 }
+        }
+        withTimeout(1500) { assertEquals(2, fast.await()) }
+
+        // 快书源退出时不能把慢书源仍在等待的提示清空。
+        assertNotNull("慢书源仍在等待，状态不应为空", ReadingPaceController.statusText)
+
+        withTimeout(2500) { assertEquals(1, slow.await()) }
+        assertNull(ReadingPaceController.statusText)
     }
 
     // ---- 2. 指数退避 ----

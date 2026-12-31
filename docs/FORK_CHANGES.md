@@ -34,6 +34,8 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `292f9f436` | 参考 LegadoTeam `74f8406fa` 修复备份先删/截断旧文件风险：新增 `BackupDestination.kt` 本地先写 `.part` 再原子替换，SAF 先写临时文档并回读 SHA-256 校验、保留旧名可回滚后再替换。新增 `BackupDestinationTest` 4 条 |
+| `0c7750898` | 参考 LegadoTeam `bd8b1c210` 补全导出限长与保留名：`normalizeExportFileName` 限 200 UTF-8 字节（MD5 标记接首尾、不切裂多字节字符），处理 `CON`/`NUL` 等 Windows 保留名，用于导出文件名与插图目录；旧 `exportWebDav` 补文件名 URL 编码。新增 `ExportNameLengthTest` 3 条 |
 | `47c3ba522` | 参考 LegadoTeam `6eb051bcb` 修复预加载人工验证被阅读页失焦取消：`cancelPreDownloadTask` 跳过正在等待验证的协程分支，`getVerificationResult` 增加 Job 取消感知（1 秒分段 park + 取消抛 `CancellationException`），并把原先多余走 Room/磁盘删除的 `clearResult` 改为纯内存 `deleteMemory`。新增 `SourceVerificationJobTest` 2 条 |
 | `c6b1db463` | 参考 LegadoTeam `7ce059edc`/`daeabb071` 修复 MOBI/AZW3 解析：KF8 最后一章 `nextHref` 解析不到时不再返回空串（读到本节末尾，修掉最后一章丢首段正文），`parsePosURI` 用 `toIntOrNull` 防溢出；KF6 无分页标记的书 `nextStart < available` 生成单节不再目录为空，并防 EOF 重复扫描。新增纯 JVM `Kf8SectionAssemblyTest` 4 条 |
 | `f820a0417` | 参考 LegadoTeam `4fc576ae3` 修复后台 WebView 并发串结果：`result` 原先写入共享键 `webview_result` 再读回，并发任务覆盖互串；改为每个任务独立 `RuleResultBridge` 桥注入并在 `WebViewPool` 清理列表登记。新增 `BackstageWebViewResultBridgeTest` 2 条 |
@@ -75,6 +77,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `47c3ba522` 构建）：versionName `3.27.010100`，versionCode `28125`，
-  文件名 `legado-ng-feature-release-3.27.010100-vc28125.apk`，
-  APK SHA-256 `375BCC2F3FA6219E38182B35700D423E12B07C9A598EA8FB919657A4E74C09BF`。
+- 2027-01-01 最新稳定包（由 `0c7750898` 构建）：versionName `3.27.010100`，versionCode `28128`，
+  文件名 `legado-ng-feature-release-3.27.010100-vc28128.apk`，
+  APK SHA-256 `3CEF4C04CFB9DE485F560CFC93BFE412F7DC963A84603C20C8E82BCE2DCF368B`。

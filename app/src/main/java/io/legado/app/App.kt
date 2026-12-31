@@ -87,6 +87,8 @@ class App : Application() {
         applyDayNightInit(this)
         registerActivityLifecycleCallbacks(LifecycleHelp)
         defaultSharedPreferences.registerOnSharedPreferenceChangeListener(AppConfig)
+        // RhinoWrapFactory 包装器必须在任何脚本执行前注册完成（仅注册表写入，开销极小）。
+        initRhino()
         // 默认数据迁移内部只派异步任务并自行判断数据版本，先同步发起避免被 MainActivity 版本号写入抢先。
         DefaultData.upVersion()
         // 通知渠道必须在任何前台服务启动前同步建好：渠道不存在时投递的通知会被系统静默丢弃，
@@ -107,7 +109,6 @@ class App : Application() {
             DispatchersMonitor.init()
             URL.setURLStreamHandlerFactory(ObsoleteUrlFactory(okHttpClient))
             launch { installGmsTlsProvider(appCtx) }
-            initRhino()
             //初始化封面
             BookCover.toString()
             //清除过期数据

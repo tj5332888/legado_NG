@@ -289,7 +289,7 @@ class JsSourceEngine(
         ): String? {
             val topScope = value.parentScope?.let(ScriptableObject::getTopLevelScope)
                 ?: return null
-            val context = Context.enter() as RhinoContext
+            val context = com.script.rhino.enterRhinoContext()
             val previousCoroutineContext = context.coroutineContext
             val previousAllowScriptRun = context.allowScriptRun
             if (coroutineContext != null && coroutineContext[Job] != null) {

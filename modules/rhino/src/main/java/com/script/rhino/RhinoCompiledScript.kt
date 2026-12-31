@@ -20,7 +20,7 @@ internal class RhinoCompiledScript(
 ) : CompiledScript() {
 
     override fun eval(scope: VarScope, coroutineContext: CoroutineContext?): Any? {
-        val cx = Context.enter() as RhinoContext
+        val cx = enterRhinoContext()
         val previousCoroutineContext = cx.coroutineContext
         val previousAllowScriptRun = cx.allowScriptRun
         if (coroutineContext != null && coroutineContext[Job] != null) {
@@ -47,7 +47,7 @@ internal class RhinoCompiledScript(
     }
 
     override suspend fun evalSuspend(scope: VarScope): Any? {
-        val cx = Context.enter() as RhinoContext
+        val cx = enterRhinoContext()
         Context.exit()
         var ret: Any?
         withContext(RhinoContextElement(cx)) {

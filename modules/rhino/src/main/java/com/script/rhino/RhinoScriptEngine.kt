@@ -43,7 +43,7 @@ object RhinoScriptEngine {
 
     fun eval(js: String, bindingsConfig: ScriptBindings.() -> Unit = {}): Any? {
         val bindings = ScriptBindings()
-        Context.enter()
+        enterRhinoContext()
         try {
             bindings.apply(bindingsConfig)
         } finally {
@@ -68,7 +68,7 @@ object RhinoScriptEngine {
         scope: VarScope,
         coroutineContext: CoroutineContext? = null
     ): Any? {
-        val cx = Context.enter() as RhinoContext
+        val cx = enterRhinoContext()
         val previousCoroutineContext = cx.coroutineContext
         val previousAllowScriptRun = cx.allowScriptRun
         if (coroutineContext != null && coroutineContext[Job] != null) {
@@ -107,7 +107,7 @@ object RhinoScriptEngine {
 
     @Throws(ContinuationPending::class)
     suspend fun evalSuspend(reader: Reader, scope: VarScope): Any? {
-        val cx = Context.enter() as RhinoContext
+        val cx = enterRhinoContext()
         Context.exit()
         var ret: Any?
         withContext(RhinoContextElement(cx)) {

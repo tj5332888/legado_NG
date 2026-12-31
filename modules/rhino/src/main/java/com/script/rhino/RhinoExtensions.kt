@@ -43,8 +43,7 @@ suspend inline fun <T> runScriptWithContext(block: () -> T): T {
     return runScriptWithContext(coroutineContext, block)
 }
 
-@PublishedApi
-internal fun enterRhinoContext(): RhinoContext {
+fun enterRhinoContext(): RhinoContext {
     RhinoScriptEngine.initialize()
     val context = Context.enter()
     if (context is RhinoContext) {

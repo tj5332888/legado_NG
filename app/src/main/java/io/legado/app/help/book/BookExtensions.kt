@@ -340,10 +340,16 @@ object BookExportFileNameRules {
     }
 }
 
+internal fun safeExportFileName(rawBase: String?, fallbackBase: String, suffix: String): String {
+    val base = rawBase?.takeIf { it.isNotBlank() } ?: fallbackBase
+    return "${base.normalizeFileName().ifBlank { "未命名" }}.$suffix"
+}
+
 fun Book.getExportFileName(suffix: String): String {
+    val defaultBase = "《$name》-${getRealAuthor()}"
     val jsStr = AppConfig.bookExportFileName
     if (jsStr.isNullOrBlank()) {
-        return "《$name》-${getRealAuthor()}.$suffix"
+        return safeExportFileName(null, defaultBase, suffix)
     }
     val bindings = buildScriptBindings { bindings ->
         bindings["epubIndex"] = ""// 兼容老版本,修复可能存在的错误
@@ -351,11 +357,12 @@ fun Book.getExportFileName(suffix: String): String {
         bindings["author"] = getRealAuthor()
         bindings["chapterCount"] = totalChapterNum
     }
-    return kotlin.runCatching {
-        RhinoScriptEngine.eval(jsStr, bindings).toString() + "." + suffix
+    val rawBase = kotlin.runCatching {
+        RhinoScriptEngine.eval(jsStr, bindings)?.toString()
     }.onFailure {
         AppLog.put("导出书名规则错误,使用默认规则\n${it.localizedMessage}", it)
-    }.getOrDefault("《$name》-${getRealAuthor()}.$suffix")
+    }.getOrNull()
+    return safeExportFileName(rawBase, defaultBase, suffix)
 }
 
 /**
@@ -366,21 +373,21 @@ fun Book.getExportFileName(
     epubIndex: Int,
     jsStr: String? = AppConfig.episodeExportFileName
 ): String {
-    // 默认规则
-    val default = "$name 作者：${getRealAuthor()} [${epubIndex}].$suffix"
+    val defaultBase = "$name 作者：${getRealAuthor()} [$epubIndex]"
     if (jsStr.isNullOrBlank()) {
-        return default
+        return safeExportFileName(null, defaultBase, suffix)
     }
     val bindings = buildScriptBindings { bindings ->
         bindings["name"] = name
         bindings["author"] = getRealAuthor()
         bindings["epubIndex"] = epubIndex
     }
-    return kotlin.runCatching {
-        RhinoScriptEngine.eval(jsStr, bindings).toString() + "." + suffix
+    val rawBase = kotlin.runCatching {
+        RhinoScriptEngine.eval(jsStr, bindings)?.toString()
     }.onFailure {
         AppLog.put("导出书名规则错误,使用默认规则\n${it.localizedMessage}", it)
-    }.getOrDefault(default).normalizeFileName()
+    }.getOrNull()
+    return safeExportFileName(rawBase, defaultBase, suffix)
 }
 
 // 根据当前日期计算章节总数

@@ -50,6 +50,7 @@ import io.legado.app.utils.find
 import io.legado.app.utils.list
 import io.legado.app.utils.mapAsync
 import io.legado.app.utils.mapAsyncIndexed
+import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.openOutputStream
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.servicePendingIntent
@@ -346,9 +347,9 @@ class ExportBookService : BaseService() {
                         fileDoc.createFileIfNotExist(
                             "${it.index}-${MD5Utils.md5Encode16(it.src)}.jpg",
                             subDirs = arrayOf(
-                                "${book.name}_${book.author}",
+                                "${book.name}_${book.author}".normalizeFileName().ifBlank { "book" },
                                 "images",
-                                it.chapterTitle
+                                it.chapterTitle.normalizeFileName().ifBlank { "chapter" }
                             )
                         ).writeFile(vFile)
                     }

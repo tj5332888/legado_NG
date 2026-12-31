@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `c83a82bb8` | 参考阅读Sigma `964d49e84` 修复 `Book.addDelTag` 位掩码运算符写错（`and tag` 导致初始为 0 的 `delTag` 永远加不上标志位）：改为 `or tag`，修复 JS 书源调用 `addDelTag` 开启去 ruby/标题标签无效的问题。新增 `BookDelTagTest` 2 条 |
 | `0156201c4` | 参考 legadoT `f2756c82c` 修复导出文件名未清洗：两个 `getExportFileName` 的默认/回退路径原先不调用 `normalizeFileName`，书名含 `/`/`:` 会拼进本地路径导致导出失败；统一走 `safeExportFileName` 清洗并去首尾空白/点号，`fileNameRegex2` 增加控制字符，导出插图子目录同样清洗。新增 `ExportFileNameSanitizeTest` 3 条 |
 | `3b3cf2d4b` | 参考 LegadoTeam `d2f5c225d` 修复开启 VPN 时 Web/MCP 服务通知栏显示 VPN 隧道 IP：`getLocalIPAddress` 过滤 `tun`/`ppp`/`wg`/`tap`/`utun` 网卡并跳过未启用接口，按 Wi-Fi/以太网 > 其他私网 > 其他稳定排序。新增纯 JVM 测试 `NetworkUtilsLanAddressTest` 4 条 |
 | `84880480a` | 参考 LegadoTeam `8f3cfdb1c` 修复乱码/空白：Cronet `AbsCallBack` 缺省 Content-Type 去掉硬编码 `charset=utf-8`（交由 `EncodingDetect` 探测 GBK）；新增 `Response.decompressForText()` 供订阅 WebView 拦截解压显式 `Accept-Encoding` 的 gzip/deflate 响应。新增 `OkHttpDecompressTextTest` 4 条 |
@@ -64,6 +65,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2026-12-31 最新稳定包（由 `0156201c4` 构建）：versionName `3.26.123121`，versionCode `28105`，
-  文件名 `legado-ng-feature-release-3.26.123121-vc28105.apk`，
-  APK SHA-256 `73D3942CE8C7AE72F340AA00D96968EE180E68E587505FA849E45E36DE153218`。
+- 2026-12-31 最新稳定包（由 `c83a82bb8` 构建）：versionName `3.26.123122`，versionCode `28107`，
+  文件名 `legado-ng-feature-release-3.26.123122-vc28107.apk`，
+  APK SHA-256 `F7A3BA8AD1F729688904CFB1EA6731E13337AE2CB0D9430B9E89A97DE4EA6E0F`。

@@ -114,6 +114,7 @@ object ImportOldData {
         val rules = ReplaceAnalyzer.jsonToReplaceRules(json).getOrNull()
         rules?.let {
             appDb.replaceRuleDao.insert(*rules.toTypedArray())
+            io.legado.app.help.book.ContentProcessor.upReplaceRules()
             return rules.size
         }
         return 0

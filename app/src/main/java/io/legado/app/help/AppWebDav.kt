@@ -96,7 +96,12 @@ object AppWebDav {
             val password = appCtx.getPrefString(PreferKey.webDavPassword)
             if (!account.isNullOrEmpty() && !password.isNullOrEmpty()) {
                 val mAuthorization = Authorization(account, password)
-                checkAuthorization(mAuthorization)
+                // 探测不可达（断网/超时/连接拒绝）或 401 时保持 authorization=null，不误标可用；
+                // 同时绝不在 upConfig 中删除用户已存密码（断网启动不该抹掉密码，网络恢复后重试即可）。
+                if (!WebDav(rootWebDavUrl, mAuthorization).check()) {
+                    AppLog.putDebug("WebDAV 服务连接不可用或认证未通过，暂不启用 WebDAV 授权")
+                    return@runCatching
+                }
                 WebDav(rootWebDavUrl, mAuthorization).makeAsDir()
                 WebDav(bookProgressUrl, mAuthorization).makeAsDir()
                 WebDav(exportsWebDavUrl, mAuthorization).makeAsDir()
@@ -105,15 +110,6 @@ object AppWebDav {
                 defaultBookWebDav = RemoteBookWebDav(rootBooksUrl, mAuthorization)
                 authorization = mAuthorization
             }
-        }
-    }
-
-    @Throws(WebDavException::class)
-    private suspend fun checkAuthorization(authorization: Authorization) {
-        if (!WebDav(rootWebDavUrl, authorization).check()) {
-            appCtx.removePref(PreferKey.webDavPassword)
-            appCtx.toastOnUi(R.string.webdav_application_authorization_error)
-            throw WebDavException(appCtx.getString(R.string.webdav_application_authorization_error))
         }
     }
 

@@ -276,7 +276,7 @@ open class WebDav(
             }.use { it.code != 401 }
         }.onFailure {
             currentCoroutineContext().ensureActive()
-        }.getOrDefault(true)
+        }.getOrDefault(false)
     }
 
     /**

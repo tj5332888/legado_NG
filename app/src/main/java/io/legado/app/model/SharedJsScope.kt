@@ -36,6 +36,9 @@ object SharedJsScope {
     }
 
     private val scopeMap = LruCache<String, WeakReference<ScriptBindings>>(16)
+    private val scopeCreationLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val generationLock = Any()
+    private val jsLibGenerations = HashMap<String, Long>()
     private val cryptoScopeMap = LruCache<String, WeakReference<ScriptBindings>>(16)
     private val cryptoScopeLock = Any()
     @Volatile
@@ -109,56 +112,86 @@ object SharedJsScope {
             sourceLabel = bookSourceLabel
         ) {
             val key = scopeKey(jsLib, bookSourceClassPolicy, scopeNamespace)
-            var scope = scopeMap[key]?.get()
-            if (scope == null) {
-                scope = RhinoScriptEngine.run {
-                    getRuntimeScope(ScriptBindings())
-                }
-                val bundle = JsLibraryBundle.parse(jsLib)
-                if (bundle?.usesCryptoJs != false) installCryptoJs(scope, coroutineContext)
-                if (bundle != null) {
-                    bundle.scripts.forEach { script ->
-                        RhinoScriptEngine.eval(script, scope, coroutineContext)
-                    }
-                } else if (jsLib.isJsonObject()) {
-                    val jsMap: Map<String, String> = GSON.fromJson(
-                        jsLib,
-                        TypeToken.getParameterized(
-                            Map::class.java,
-                            String::class.java,
-                            String::class.java
-                        ).type
-                    )
-                    jsMap.values.forEach { value ->
-                        if (value.isAbsUrl()) {
-                            val fileName = MD5Utils.md5Encode(value)
-                            var js = aCache.getAsString(fileName)
-                            if (js == null) {
-                                js = runBlocking {
-                                    okHttpClient.newCallStrResponse {
-                                        url(value)
-                                    }.body
-                                }
-                                if (js != null) {
-                                    aCache.put(fileName, js)
-                                } else {
-                                    throw NoStackTraceException("下载jsLib-${value}失败")
-                                }
-                            }
-                            RhinoScriptEngine.eval(js, scope, coroutineContext)
+            scopeMap[key]?.get()?.let { return@withBookSourceClassPolicy it }
+            // 同一 key 并发首次获取必须复用同一个创建结果，避免不同线程拿到不同的独立 scope。
+            val creationLock = scopeCreationLocks.computeIfAbsent(key) { Any() }
+            val scope = synchronized(creationLock) {
+                scopeMap[key]?.get() ?: run {
+                    val jsLibHash = MD5Utils.md5Encode(jsLib)
+                    val generation = currentGeneration(jsLibHash)
+                    val created = createScope(jsLib, jsLibHash, generation, coroutineContext)
+                    synchronized(generationLock) {
+                        if (generation == currentGenerationLocked(jsLibHash)) {
+                            scopeMap.put(key, WeakReference(created))
                         }
                     }
-                } else {
-                    RhinoScriptEngine.eval(jsLib, scope, coroutineContext)
+                    created
                 }
-                /**
-                 * 阻止新全局增加（即函数内未用var的隐性全局变量创建）,会直接隐性创建失败,提示变量未定义
-                 */
-                scope.globalThis.preventExtensions()
-                scopeMap.put(key, WeakReference(scope))
             }
             scope
         }
+    }
+
+    private fun currentGeneration(jsLibHash: String): Long = synchronized(generationLock) {
+        currentGenerationLocked(jsLibHash)
+    }
+
+    private fun currentGenerationLocked(jsLibHash: String): Long = jsLibGenerations[jsLibHash] ?: 0L
+
+    private fun createScope(
+        jsLib: String,
+        jsLibHash: String,
+        generation: Long,
+        coroutineContext: CoroutineContext?,
+    ): ScriptBindings {
+        val scope = RhinoScriptEngine.run {
+            getRuntimeScope(ScriptBindings())
+        }
+        val bundle = JsLibraryBundle.parse(jsLib)
+        if (bundle?.usesCryptoJs != false) installCryptoJs(scope, coroutineContext)
+        if (bundle != null) {
+            bundle.scripts.forEach { script ->
+                RhinoScriptEngine.eval(script, scope, coroutineContext)
+            }
+        } else if (jsLib.isJsonObject()) {
+            val jsMap: Map<String, String> = GSON.fromJson(
+                jsLib,
+                TypeToken.getParameterized(
+                    Map::class.java,
+                    String::class.java,
+                    String::class.java
+                ).type
+            )
+            jsMap.values.forEach { value ->
+                if (value.isAbsUrl()) {
+                    val fileName = MD5Utils.md5Encode(value)
+                    var js = aCache.getAsString(fileName)
+                    if (js == null) {
+                        js = runBlocking {
+                            okHttpClient.newCallStrResponse {
+                                url(value)
+                            }.body
+                        }
+                        if (js != null) {
+                            // 下载期间若发生了 remove(jsLib)，不把旧版本库写回磁盘缓存
+                            if (generation == currentGeneration(jsLibHash)) {
+                                aCache.put(fileName, js)
+                            }
+                        } else {
+                            throw NoStackTraceException("下载jsLib-${value}失败")
+                        }
+                    }
+                    RhinoScriptEngine.eval(js, scope, coroutineContext)
+                }
+            }
+        } else {
+            RhinoScriptEngine.eval(jsLib, scope, coroutineContext)
+        }
+        /**
+         * 阻止新全局增加（即函数内未用var的隐性全局变量创建）,会直接隐性创建失败,提示变量未定义
+         */
+        scope.globalThis.preventExtensions()
+        return scope
     }
 
     fun remove(jsLib: String?) {
@@ -182,9 +215,12 @@ object SharedJsScope {
             }
         }
         val jsLibHash = MD5Utils.md5Encode(jsLib)
-        scopeMap.snapshot().keys.forEach { key ->
-            if (key.endsWith(":$jsLibHash")) {
-                scopeMap.remove(key)
+        synchronized(generationLock) {
+            jsLibGenerations[jsLibHash] = currentGenerationLocked(jsLibHash) + 1L
+            scopeMap.snapshot().keys.forEach { key ->
+                if (key.endsWith(":$jsLibHash")) {
+                    scopeMap.remove(key)
+                }
             }
         }
     }

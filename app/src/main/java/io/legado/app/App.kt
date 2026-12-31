@@ -87,13 +87,15 @@ class App : Application() {
         applyDayNightInit(this)
         registerActivityLifecycleCallbacks(LifecycleHelp)
         defaultSharedPreferences.registerOnSharedPreferenceChangeListener(AppConfig)
+        // 通知渠道必须在任何前台服务启动前同步建好：渠道不存在时投递的通知会被系统静默丢弃，
+        // 不能排在异步日志初始化/Cronet 预下载后面。
+        createNotificationChannels()
         Coroutine.async {
             LogUtils.init(this@App)
             LogUtils.d("App", "onCreate")
             LogUtils.logDeviceInfo()
             //预下载Cronet so
             Cronet.preDownload()
-            createNotificationChannels()
             LiveEventBus.config()
                 .lifecycleObserverAlwaysActive(true)
                 .autoClear(false)

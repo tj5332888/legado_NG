@@ -128,7 +128,9 @@ abstract class BaseService : LifecycleService() {
             .addPermissions(Permissions.POST_NOTIFICATIONS)
             .rationale(R.string.notification_permission_rationale)
             .onGranted {
-                if (lifecycleScope.isActive && !isForeground) {
+                // targetSdk 33+ 在无通知权限时投递的前台通知会被系统静默丢弃且 isForeground 已为 true，
+                // 用户授权后必须补投一次（即使已在前台），否则服务在跑却一直没有常驻通知。
+                if (lifecycleScope.isActive) {
                     if (tryStartForegroundNotification()) {
                         isForeground = true
                     }

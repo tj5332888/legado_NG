@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `539e765df` | 参考 HapeLee PR `#2791` 增强 AI 模型目录数值字段解析：NG 的 `positiveInt` 虽不会被对象 `context_window` 搞崩列表，但 `asString.toIntOrNull()` 会漏掉科学计数法（`1.28e5`）和 `128000.0` 写法，且拒绝数字字符串和 `{"default":...}` 对象结构导致上下文窗口参数丢失。改用 `BigDecimal` 解析并兼容 `default` 字段（保持正整数与 Int 上限约束）。新增测试 2 条，模型目录相关共 52 条通过（另经 `git stash` 基线验证确认 `DeepSeekModelSettingsTest`/`AiBookSearchAvailabilityTest` 各 1 个失败为既存断言不同步） |
 | `ccb2c1d19` | 修复两处工具函数边界：① `quoteReplacementJs()` 只转义 `\` 不转义 `$`，而它唯一调用处是 `RegexExtensions` 传给 Java `Matcher.appendReplacement`——JS 净化返回含 `$`（如价格 `$5`）的文本会被当分组引用抛 `No group N` 或篡改文本，改为标准 `Matcher.quoteReplacement`（同时转义 `\` 和 `$`）；② `isHex()` 空串（空集全真）与奇数长度也返回 true，致 `SymmetricCryptoAndroid.decrypt` 对奇数长度 hex 调 `decodeHex` 报错、对奇数长度无填充 Base64 纯 hex 字符误判分支，改为要求非空且偶数长度。新增纯 JVM 测试 2 条，相关共 6 条通过 |
 | `7deb27527` | 修复 `AnalyzeByRegex.getElement` 对可选未匹配分组用 `resM.group(i)!!` 强转抛 `NullPointerException`（同文件 `getElements` 已用 `?: ""` 空安全），导致含可选组的正则走 `getString` 崩而走列表正常；并为 `getElement`/`getElements` 补 `index !in regs.indices` 数组越界保护。新增纯 JVM 测试 3 条，analyzeRule 共 16 条通过 |
 | `53f6019a3` | 补齐选择器 `ElementsSingle` 空结果集与短 token 边界：选中元素为空列表（`len=0`）时 `tag.p[:]`/`tag.p[1:]` 省略端点经负数转换和夹取会把 `-1` 混入索引集导致 `elements[-1]` 抛 `IndexOutOfBoundsException`（现 `len==0` 直接返回空集合）；`beforeRule` 为单个词（如 `class[0]`）时 `rules[1]` 越界（加 `rules.size > 1` 保护并回退 CSS 选择）。新增测试 2 条，analyzeRule 共 13 条通过 |
@@ -117,6 +118,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010107`，versionCode `28198`，
-  文件名 `legado-ng-feature-release-3.27.010107-vc28198.apk`，
-  APK SHA-256 `EA61E53ECD483A4EE8CE6523B2ADB7A4C06846F9C754E9D505965626A8EFAC12`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010107`，versionCode `28200`，
+  文件名 `legado-ng-feature-release-3.27.010107-vc28200.apk`，
+  APK SHA-256 `CE67F1CF16A99DDA026A2F54FD21EBB8CA1ACE4B05919D6A69860E9DAA95B01D`。

@@ -810,15 +810,14 @@ class AudioPlayService : BaseService(),
      * 更新通知
      */
     override fun startForegroundNotification() {
-        execute {
-            try {
-                val notification = createNotification()
-                startForeground(NotificationId.AudioPlayService, notification.build())
-            } catch (e: Exception) {
-                AppLog.put("创建音频播放通知出错,${e.localizedMessage}", e, true)
-                //创建通知出错不结束服务就会崩溃,服务必须绑定通知
-                stopSelf()
-            }
+        // 与朗读服务一致：同步调用 startForeground，避免异步调度超时导致系统强杀服务进程。
+        try {
+            val notification = createNotification()
+            startForeground(NotificationId.AudioPlayService, notification.build())
+        } catch (e: Exception) {
+            AppLog.put("创建音频播放通知出错,${e.localizedMessage}", e, true)
+            //创建通知出错不结束服务就会崩溃,服务必须绑定通知
+            stopSelf()
         }
     }
 

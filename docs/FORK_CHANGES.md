@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `228f1a8fa` | 修复阅读模拟解锁章数计算 `Period.between(...).days` 用了「月内剩余天数」(0..30) 导致书龄超一个月后解锁章数周期性跌回，改用 `ChronoUnit.DAYS` 总天数；并处理 `startDate` 默认 null 抛 NPE（回退今天与 `getStartDate()` 一致，原会在书架算未读章数时崩列表）与 Int 溢出。同时 `Book.fileCharset()` 对非法编码名回退 UTF-8（防本地 TXT 打不开），修 `StringUtils.trim` 全空白返回空格边界及 `dateConvert` 12 小时制 `HOUR` 把中午 12 点当 0 点。新增测试 4 条，共 7 条通过 |
 | `2fd09a029` | 修复 `RuleUpdate.cacheSource`（规则订阅自动更新与 MCP 刷新共用）在发 HTTP 请求前就把 `ruleSub.update` 时间戳写库的问题：一旦网络超时或 JSON 解析失败，该订阅在 `updateInterval` 小时内都不会重试；改为下载与解析全部成功后才更新时间戳。同时新增流式 `readRuleSubscriptionItems` 兼容单个 JSON 对象 `{...}` 与数组 `[...]`（原 `fromJsonArray` 只认数组），保留拒绝 null/尾逗号 null 与尾部多余内容语义。新增测试 3 条，相关共 20 条通过 |
 | `f65ba33b2` | 修复书源 `getTxtInFolder` 在空目录/不存在路径下无条件 `deleteCharAt(contents.length - 1)` 即 `deleteCharAt(-1)` 抛 `StringIndexOutOfBoundsException`，以及未过滤子目录导致对文件夹 `readBytes()` 报错的问题；抽出 `readFolderTextContents` 过滤普通文件并按文件名排序稳定拼接，保留原读后删临时目录语义 |
 | `baf1d186b` | 参考 HapeLee `1f5dfbc56` 修复字典规则改名非事务先删后插（中途失败丢规则）与 `.onFinally` 保存失败也关弹窗丢输入的问题：`DictRuleDao` 新增 `@Transaction replaceAtomically`，`save` 只在 `onSuccess` 关闭弹窗、失败记日志并 toast 保留编辑内容。新增测试 2 条，相关共 6 条通过 |
@@ -110,6 +111,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010105`，versionCode `28184`，
-  文件名 `legado-ng-feature-release-3.27.010105-vc28184.apk`，
-  APK SHA-256 `BEB18F79C683EA701C76439D43E1447C1BF13D3C7918392006F412922982E4A3`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010106`，versionCode `28186`，
+  文件名 `legado-ng-feature-release-3.27.010106-vc28186.apk`，
+  APK SHA-256 `84CB4F15AE4139AB8CC648368B10F112F9E75A453ED2126A9A2D75C09C2B0FC3`。

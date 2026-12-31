@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.Intent
 import android.os.ResultReceiver
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
@@ -55,6 +56,7 @@ class CacheBookService : BaseService() {
     private var cachePool =
         Executors.newFixedThreadPool(min(threadCount, AppConst.MAX_THREAD)).asCoroutineDispatcher()
     private var downloadJob: Job? = null
+    private var notificationJob: Job? = null
     // Only the main thread decides whether the service can finish. An incoming
     // download may still be looking up the book before it appears in the queue.
     private val pendingStarts = mutableMapOf<Coroutine<*>, String>()
@@ -145,7 +147,7 @@ class CacheBookService : BaseService() {
     override fun onCreate() {
         super.onCreate()
         isRun = true
-        lifecycleScope.launch {
+        notificationJob = lifecycleScope.launch {
             while (isActive) {
                 delay(1000)
                 notificationContent = CacheBook.downloadSummary
@@ -183,7 +185,12 @@ class CacheBookService : BaseService() {
                     upCacheBookNotification()
                 }
 
-                IntentAction.stop -> stopSelf()
+                IntentAction.stop -> {
+                    // 先标记停止并取消每秒刷新，避免 stopSelf 到 onDestroy 之间再次发出通知。
+                    isRun = false
+                    notificationJob?.cancel()
+                    stopSelf()
+                }
             }
         }
         return super.onStartCommand(intent, flags, startId)
@@ -191,9 +198,16 @@ class CacheBookService : BaseService() {
 
     override fun onDestroy() {
         isRun = false
+        // 先取消刷新通知与下载协程，避免生命周期收尾期间并发写回通知。
+        notificationJob?.cancel()
+        downloadJob?.cancel()
         cachePool.close()
         CacheBook.close()
         super.onDestroy()
+        // 移除前台状态并显式撤销常驻通知（不能只依赖 super.onDestroy()：
+        // 运行中通知一直由 notificationManager.notify 刷新，部分机型销毁后仍残留）。
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        notificationManager.cancel(NotificationId.CacheBookService)
         postEvent(EventBus.UP_DOWNLOAD, "")
     }
 
@@ -304,6 +318,7 @@ class CacheBookService : BaseService() {
     }
 
     private fun upCacheBookNotification() {
+        if (!isRun) return
         notificationManager.notify(NotificationId.CacheBookService, buildNotification())
     }
 

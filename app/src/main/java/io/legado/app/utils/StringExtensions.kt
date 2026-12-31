@@ -133,7 +133,10 @@ fun String?.isTrue(nullIsTrue: Boolean = false): Boolean {
 }
 
 fun String.isHex(): Boolean {
-    return all {c ->
+    // 每字节对应 2 个 hex 字符：空串与奇数长度都不是有效 hex 字节串。
+    // 同时避免奇数长度的无填充 Base64 串（字符恰好全是 0-9a-fA-F）被 decrypt(String) 误判成 hex 解码。
+    if (isEmpty() || length % 2 != 0) return false
+    return all { c ->
         c in '0'..'9' || c in 'A'..'F' || c in 'a'..'f'
     }
 }
@@ -212,16 +215,7 @@ fun String.parseIpsFromString(): List<InetAddress>? =
 
 
 fun String.quoteReplacementJs(): String {
-    if (!this.contains('\\')) {
-        return this
-    }
-    val sb = StringBuilder()
-    for (c in this) {
-        if (c == '\\') {
-            sb.append("\\\\")
-        } else {
-            sb.append(c)
-        }
-    }
-    return sb.toString()
+    // 该函数唯一用途是把结果交给 Java Matcher.appendReplacement，Java 替换字符串对 '\' 和 '$' 都有特殊解释：
+    // 只转义 '\' 不转义 '$' 会让 JS 返回的 "$5" 被当成第 5 个捕获组引用（不存在时报 IndexOutOfBoundsException）。
+    return java.util.regex.Matcher.quoteReplacement(this)
 }

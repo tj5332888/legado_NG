@@ -34,6 +34,8 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `26028b8ca` | 参考 Max SUM `4141e7fce` 补齐 JS 字符串请求头网络方法：新增 `JsHttpExtensions` 提供 `get/head/post(url, [body,] headerJsonString)` 重载并接入 `BaseSource`/`AnalyzeRule`/`AnalyzeUrl`，不影响 WebView 版 `get/post`。新增 `JsHttpExtensionsTest` 3 条 |
+| `4555711c4` | 参考 Max SUM `927ae91f1` 加固 `Context.getSharedPreferences(dir, fileName)`：反射修改 `mPreferencesDir` 后在 `finally` 还原原值（并支持直接 `ContextImpl`），杜绝调用后其他偏好文件读写落到自定义目录。新增 `PreferencesDirRestoreTest` 2 条 |
 | `0f4fe3882` | 参考 MD3 `45d6700f1` 下载残留清理并强化为原子写入：`WebDav.downloadTo` 先写同目录 `.part` 临时文件，完整下载校验后再替换目标文件，异常/取消清理临时文件且不覆盖旧的好文件；`replaceExisting=false` 不会被半截文件骗过。新增 `WebDavDownloadToTest` 3 条（共 17 条 WebDAV 回归通过） |
 | `c83a82bb8` | 参考阅读Sigma `964d49e84` 修复 `Book.addDelTag` 位掩码运算符写错（`and tag` 导致初始为 0 的 `delTag` 永远加不上标志位）：改为 `or tag`，修复 JS 书源调用 `addDelTag` 开启去 ruby/标题标签无效的问题。新增 `BookDelTagTest` 2 条 |
 | `0156201c4` | 参考 legadoT `f2756c82c` 修复导出文件名未清洗：两个 `getExportFileName` 的默认/回退路径原先不调用 `normalizeFileName`，书名含 `/`/`:` 会拼进本地路径导致导出失败；统一走 `safeExportFileName` 清洗并去首尾空白/点号，`fileNameRegex2` 增加控制字符，导出插图子目录同样清洗。新增 `ExportFileNameSanitizeTest` 3 条 |
@@ -66,6 +68,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2026-12-31 最新稳定包（由 `0f4fe3882` 构建）：versionName `3.26.123122`，versionCode `28109`，
-  文件名 `legado-ng-feature-release-3.26.123122-vc28109.apk`，
-  APK SHA-256 `F5F61B6F2C4F33C0CF08D61A6A1640B362185C2710B1CBAC614C017FAD6E161C`。
+- 2026-12-31 最新稳定包（由 `26028b8ca` 构建）：versionName `3.26.123122`，versionCode `28112`，
+  文件名 `legado-ng-feature-release-3.26.123122-vc28112.apk`，
+  APK SHA-256 `694FD6DFEC0766FA459261FDA6BB56CE23A470E93F2240559DB182D37E20AF4B`。

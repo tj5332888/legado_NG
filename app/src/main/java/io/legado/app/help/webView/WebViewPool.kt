@@ -42,6 +42,7 @@ object WebViewPool {
         arrayOf(
             WebJsExtensions.nameJava,
             WebJsExtensions.nameCache,
+            WebJsExtensions.nameRuleResult,
             WebJsExtensions.nameSource,
             WebJsExtensions.nameBasic
         )

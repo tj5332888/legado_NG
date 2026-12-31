@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.AndroidRuntimeException
 import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -18,15 +19,14 @@ import io.legado.app.constant.AppConst
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.exception.NoStackTraceException
-import io.legado.app.help.CacheManager
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
-import io.legado.app.help.source.sourceSharedCacheStoreOrNull
 import io.legado.app.help.source.webCacheObject
 import io.legado.app.help.webView.PooledWebView
 import io.legado.app.help.webView.WebJsExtensions
 import io.legado.app.help.webView.WebJsExtensions.Companion.getInjectionString
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
+import io.legado.app.help.webView.WebJsExtensions.Companion.nameRuleResult
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
 import io.legado.app.help.webView.WebViewPool
@@ -137,13 +137,9 @@ class BackstageWebView(
                             webView.addJavascriptInterface(webJsExtensions, nameJava)
                         }
                     }
-                    result?.let {
-                        val sourceCache = ruleSource.sourceSharedCacheStoreOrNull()
-                        if (sourceCache != null) {
-                            sourceCache.put("webview_result", it)
-                        } else {
-                            CacheManager.put("webview_result", it)
-                        }
+                    if (isRule && result != null) {
+                        // 每个后台任务用自己的桥接对象持有 result，避免并发任务互写共享键串结果。
+                        webView.addJavascriptInterface(RuleResultBridge(result), nameRuleResult)
                     }
                     applyBookSourceCookie(url)
                     webView.loadDataWithBaseURL(url, html, "text/html", getEncoding(), url)
@@ -235,8 +231,8 @@ class BackstageWebView(
 
         override fun onPageFinished(view: WebView, url: String) {
             setCookie(url)
-            result?.let {
-                view.evaluateJavascript("window.result = $nameCache.getFromMemory('webview_result')", null)
+            if (isRule && result != null) {
+                view.evaluateJavascript("window.result = $nameRuleResult.read(); void 0;", null)
             }
             val runnable = runnable ?: EvalJsRunnable(view, url, getJs()).also {
                 runnable = it
@@ -416,4 +412,10 @@ class BackstageWebView(
         abstract fun onResult(response: StrResponse)
         abstract fun onError(error: Throwable)
     }
+}
+
+@androidx.annotation.Keep
+internal class RuleResultBridge(private val result: String) {
+    @JavascriptInterface
+    fun read(): String = result
 }

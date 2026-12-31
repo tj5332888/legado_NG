@@ -85,7 +85,7 @@ class FilePickerViewModel(application: Application) : BaseViewModel(application)
         execute {
             val dir = lastDir ?: throw NoStackTraceException("父文件夹不存在")
             val folder = File(dir, name)
-            if (!folder.canonicalPath.contains(dir.canonicalPath)) {
+            if (!folder.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath()) || folder.canonicalFile == dir.canonicalFile) {
                 throw NoStackTraceException("非法文件名")
             }
             folder.mkdir()

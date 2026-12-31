@@ -202,7 +202,7 @@ object FileUtils {
         }
         for (dir in dirs) {
             val file = dir.absoluteFile
-            if (!excludeDirs1.contentDeepToString().contains(file.name)) {
+            if (!excludeDirs1.contains(file.name)) {
                 dirList.add(file)
             }
         }
@@ -309,20 +309,24 @@ object FileUtils {
      */
     fun listFiles(startDirPath: String, allowExtensions: Array<String>?): Array<File>? {
         val file = File(startDirPath)
-        return file.listFiles { _, name ->
-            //返回当前目录所有以某些扩展名结尾的文件
-            val extension = getExtension(name)
-            allowExtensions?.contentDeepToString()?.contains(extension) == true
-                    || allowExtensions == null
-        }
+        return file.listFiles(java.io.FileFilter { child ->
+            //只列普通文件，扩展名按精确元素匹配（不再用数组字符串化后的子串匹配）
+            if (!child.isFile) return@FileFilter false
+            if (allowExtensions == null) true
+            else {
+                val extension = getExtension(child.name)
+                extension.isNotEmpty() && allowExtensions.any { it.equals(extension, ignoreCase = true) }
+            }
+        })
     }
 
     /**
      * 列出指定目录下的所有文件
      */
     fun listFiles(startDirPath: String, allowExtension: String?): Array<File>? {
+        // 原代码传 null 时调用 listFiles(startDirPath, allowExtension = null) 命中自身重载导致无限递归 StackOverflowError
         return if (allowExtension == null)
-            listFiles(startDirPath, allowExtension = null)
+            listFiles(startDirPath, allowExtensions = null)
         else
             listFiles(startDirPath, arrayOf(allowExtension))
     }
@@ -340,26 +344,18 @@ object FileUtils {
      */
     @JvmOverloads
     fun delete(file: File, deleteRootDir: Boolean = false): Boolean {
-        var result = false
-        if (file.isFile) {
-            //是文件
-            result = deleteResolveEBUSY(file)
-        } else {
-            //是目录
-            val files = file.listFiles() ?: return false
-            if (files.isEmpty()) {
-                result = deleteRootDir && deleteResolveEBUSY(file)
-            } else {
-                for (f in files) {
-                    delete(f, deleteRootDir)
-                    result = deleteResolveEBUSY(f)
-                }
-            }
-            if (deleteRootDir) {
-                result = deleteResolveEBUSY(file)
-            }
+        if (!file.exists()) return false
+        if (file.isFile) return deleteResolveEBUSY(file)
+        // 目录：先删净全部子项（子目录递归连同自身删除），deleteRootDir 只决定根目录本身是否一并删除。
+        var allSuccess = true
+        file.listFiles()?.forEach { child ->
+            if (!delete(child, true)) allSuccess = false
         }
-        return result
+        if (deleteRootDir) {
+            val rootDeleted = deleteResolveEBUSY(file)
+            return rootDeleted && allSuccess
+        }
+        return allSuccess
     }
 
     /**
@@ -367,11 +363,16 @@ object FileUtils {
      * fix: http://stackoverflow.com/questions/11539657/open-failed-ebusy-device-or-resource-busy
      */
     private fun deleteResolveEBUSY(file: File): Boolean {
-        // Before you delete a Directory or File: rename it!
+        if (!file.exists()) return false
+        // 优先直接删除（原实现无条件先 renameTo 再删新名，一旦重命名失败原文件根本没删掉）；
+        // 仅在直接删除失败时退回重命名后再删的 EBUSY 绕过方案。
+        if (file.delete()) return true
         val to = File(file.absolutePath + System.currentTimeMillis())
-
-        file.renameTo(to)
-        return to.delete()
+        return if (file.renameTo(to)) {
+            to.delete()
+        } else {
+            file.delete()
+        }
     }
 
     /**
@@ -629,11 +630,13 @@ object FileUtils {
      * 获取文件后缀,不包括“.”
      */
     fun getExtension(pathOrUrl: String): String {
-        val dotPos = pathOrUrl.lastIndexOf('.')
-        return if (0 <= dotPos) {
-            pathOrUrl.substring(dotPos + 1)
+        val cleanPath = pathOrUrl.substringBefore('#').substringBefore('?')
+        val fileName = cleanPath.substringAfterLast('/').substringAfterLast('\\')
+        val dotPos = fileName.lastIndexOf('.')
+        return if (dotPos >= 0 && dotPos < fileName.lastIndex) {
+            fileName.substring(dotPos + 1)
         } else {
-            "ext"
+            ""
         }
     }
 
@@ -702,7 +705,8 @@ object FileUtils {
                 } else if (f1.isFile && f2.isDirectory) {
                     1
                 } else {
-                    f1.name.compareTo(f2.name, ignoreCase = true)
+                    val extCompare = getExtension(f1.name).compareTo(getExtension(f2.name), ignoreCase = true)
+                    if (extCompare != 0) extCompare else f1.name.compareTo(f2.name, ignoreCase = true)
                 }
             }
         }
@@ -761,11 +765,7 @@ object FileUtils {
                 } else if (f1.isFile && f2.isDirectory) {
                     1
                 } else {
-                    if (f1.length() < f2.length()) {
-                        -1
-                    } else {
-                        1
-                    }
+                    f1.length().compareTo(f2.length())
                 }
             }
         }
@@ -787,11 +787,7 @@ object FileUtils {
                 } else if (f1.isFile && f2.isDirectory) {
                     1
                 } else {
-                    if (f1.lastModified() > f2.lastModified()) {
-                        -1
-                    } else {
-                        1
-                    }
+                    f1.lastModified().compareTo(f2.lastModified())
                 }
             }
         }

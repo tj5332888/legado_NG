@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `69f09e84c` | 参考 LegadoTeam PR #1602 修复导出净化顺序与图片链接改写：TXT/EPUB 统一先跑 `getContent(useReplace)` 让净化规则看到原始 `<img>`，再过滤图片并改写链接；`rewriteImageSources` 只改标签 `src` 区间（不误改正文同 URL 文本、相对路径可正常替换、本地无缓存不产生 `../Images` 死链）。新增 `ExportImageRewriteOrderTest` 4 条（导出相关共 21 条通过） |
 | `26028b8ca` | 参考 Max SUM `4141e7fce` 补齐 JS 字符串请求头网络方法：新增 `JsHttpExtensions` 提供 `get/head/post(url, [body,] headerJsonString)` 重载并接入 `BaseSource`/`AnalyzeRule`/`AnalyzeUrl`，不影响 WebView 版 `get/post`。新增 `JsHttpExtensionsTest` 3 条 |
 | `4555711c4` | 参考 Max SUM `927ae91f1` 加固 `Context.getSharedPreferences(dir, fileName)`：反射修改 `mPreferencesDir` 后在 `finally` 还原原值（并支持直接 `ContextImpl`），杜绝调用后其他偏好文件读写落到自定义目录。新增 `PreferencesDirRestoreTest` 2 条 |
 | `0f4fe3882` | 参考 MD3 `45d6700f1` 下载残留清理并强化为原子写入：`WebDav.downloadTo` 先写同目录 `.part` 临时文件，完整下载校验后再替换目标文件，异常/取消清理临时文件且不覆盖旧的好文件；`replaceExisting=false` 不会被半截文件骗过。新增 `WebDavDownloadToTest` 3 条（共 17 条 WebDAV 回归通过） |
@@ -68,6 +69,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2026-12-31 最新稳定包（由 `26028b8ca` 构建）：versionName `3.26.123122`，versionCode `28112`，
-  文件名 `legado-ng-feature-release-3.26.123122-vc28112.apk`，
-  APK SHA-256 `694FD6DFEC0766FA459261FDA6BB56CE23A470E93F2240559DB182D37E20AF4B`。
+- 2026-12-31 最新稳定包（由 `69f09e84c` 构建）：versionName `3.26.123122`，versionCode `28114`，
+  文件名 `legado-ng-feature-release-3.26.123122-vc28114.apk`，
+  APK SHA-256 `8E7C0F26BFE06289A7D200A2361DB32887EB361A19E5EB47FAD93DF92820B446`。

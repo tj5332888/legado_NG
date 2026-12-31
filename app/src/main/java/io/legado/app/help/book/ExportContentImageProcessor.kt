@@ -45,6 +45,26 @@ object ExportContentImageProcessor {
         return result.toString()
     }
 
+    /**
+     * 仅替换 `<img>` 标签中 src 属性值（group 1）的字符区间，不动标签外正文里出现的相同网址。
+     * resolve 返回 null 时保留原始 src 属性值不变。
+     */
+    fun rewriteImageSources(content: String, resolve: (rawSrc: String) -> String?): String {
+        val matcher = AppPattern.imgPattern.matcher(content)
+        val out = StringBuilder(content.length)
+        var lastEnd = 0
+        while (matcher.find()) {
+            val raw = matcher.group(1) ?: continue
+            val start = matcher.start(1)
+            val end = matcher.end(1)
+            val replacement = resolve(raw) ?: continue
+            out.append(content, lastEnd, start).append(replacement)
+            lastEnd = end
+        }
+        out.append(content, lastEnd, content.length)
+        return out.toString()
+    }
+
     private fun hasClickInteraction(src: String?): Boolean {
         if (src.isNullOrBlank()) return false
         val optionMatcher = paramPattern.matcher(src)

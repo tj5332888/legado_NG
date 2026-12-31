@@ -404,31 +404,23 @@ class ExportBookService : BaseService() {
         config: ExportConfig,
     ): Pair<String, ArrayList<SrcData>?> {
         val content = BookHelp.getContent(book, chapter)
-        val exportContent = content?.let {
-            ExportContentImageProcessor.process(
-                content = it,
-                plainText = config.plainText,
-                filterInteractiveImages = config.filterInteractiveImages,
-            )
-        }
-        val content1 = contentProcessor
+        // 先让正文替换/净化规则匹配原始图片标签（支持图片转文字规则），再移除纯文本模式下剩余的 img 标签。
+        val processed = contentProcessor
             .getContent(
                 book,
                 // 不导出vip标识
                 chapter.apply { isVip = false },
-                exportContent ?: if (chapter.isVolume) "" else "null",
+                content ?: if (chapter.isVolume) "" else "null",
                 includeTitle = config.includeChapterName,
                 useReplace = useReplace,
                 chineseConvert = false,
                 reSegment = false
             ).toString()
-            .let {
-                ExportContentImageProcessor.process(
-                    content = it,
-                    plainText = config.plainText,
-                    filterInteractiveImages = config.filterInteractiveImages,
-                )
-            }
+        val content1 = ExportContentImageProcessor.process(
+            content = processed,
+            plainText = config.plainText,
+            filterInteractiveImages = config.filterInteractiveImages,
+        )
         if (config.exportPictures && !config.plainText) {
             //txt导出图片文件
             val srcList = arrayListOf<SrcData>()
@@ -703,37 +695,25 @@ class ExportBookService : BaseService() {
             }
         }.mapAsyncIndexed(threads) { index, chapter ->
             val content = BookHelp.getContent(book, chapter)
-            val filteredContent = content?.let {
-                ExportContentImageProcessor.process(
-                    content = it,
-                    plainText = false,
-                    filterInteractiveImages = config.filterInteractiveImages,
-                )
-            }
-            val (contentFix, resources) = fixPic(
-                book,
-                filteredContent ?: if (chapter.isVolume) "" else "null",
-                chapter
-            )
             // 不导出vip标识
             chapter.isVip = false
-            val content1 = contentProcessor
+            // 先跑正文替换规则（规则可能改写图片 URL 或把图片转文字），再过滤交互图片并改写本地图片资源路径。
+            val processed = contentProcessor
                 .getContent(
                     book,
                     chapter,
-                    contentFix,
+                    content ?: if (chapter.isVolume) "" else "null",
                     includeTitle = false,
                     useReplace = useReplace,
                     chineseConvert = false,
                     reSegment = false
                 ).toString()
-                .let {
-                    ExportContentImageProcessor.process(
-                        content = it,
-                        plainText = false,
-                        filterInteractiveImages = config.filterInteractiveImages,
-                    )
-                }
+            val filteredContent = ExportContentImageProcessor.process(
+                content = processed,
+                plainText = false,
+                filterInteractiveImages = config.filterInteractiveImages,
+            )
+            val (content1, resources) = fixPic(book, filteredContent, chapter)
             val title = chapter.run {
                 // 不导出vip标识
                 isVip = false
@@ -777,30 +757,26 @@ class ExportBookService : BaseService() {
         content: String,
         chapter: BookChapter
     ): Pair<String, ArrayList<Resource>> {
-        val data = StringBuilder("")
         val resources = arrayListOf<Resource>()
-        content.split("\n").forEach { text ->
-            var text1 = text
-            val matcher = AppPattern.imgPattern.matcher(text)
-            while (matcher.find()) {
-                matcher.group(1)?.let {
-                    val src = NetworkUtils.getAbsoluteURL(chapter.url, it)
-                    val originalHref =
-                        "${MD5Utils.md5Encode16(src)}.${BookHelp.getImageSuffix(src)}"
-                    val href =
-                        "Images/${MD5Utils.md5Encode16(src)}.${BookHelp.getImageSuffix(src)}"
-                    val vFile = BookHelp.getImage(book, src)
-                    val fp = FileResourceProvider(vFile.parent)
-                    if (vFile.exists()) {
-                        val img = LazyResource(fp, href, originalHref)
-                        resources.add(img)
-                    }
-                    text1 = text1.replace(src, "../${href}")
-                }
+        val seenHrefs = HashSet<String>()
+        val rewritten = ExportContentImageProcessor.rewriteImageSources(content) { rawSrc ->
+            if (rawSrc.isBlank()) return@rewriteImageSources null
+            val src = NetworkUtils.getAbsoluteURL(chapter.url, rawSrc)
+            val suffix = BookHelp.getImageSuffix(src)
+            val originalHref = "${MD5Utils.md5Encode16(src)}.$suffix"
+            val href = "Images/$originalHref"
+            val vFile = BookHelp.getImage(book, src)
+            if (!vFile.exists()) {
+                // 本地无缓存图片时不替换成缺失资源的死链，保留原 src（EPUB 内仍可按原链接访问）。
+                return@rewriteImageSources null
             }
-            data.append(text1).append("\n")
+            if (seenHrefs.add(href)) {
+                val img = LazyResource(FileResourceProvider(vFile.parent), href, originalHref)
+                resources.add(img)
+            }
+            "../$href"
         }
-        return data.toString() to resources
+        return rewritten to resources
     }
 
     private fun setEpubMetadata(book: Book, epubBook: EpubBook) {
@@ -927,22 +903,19 @@ class ExportBookService : BaseService() {
                 currentCoroutineContext().ensureActive()
                 updateProgress(chapterList, index)
                 BookHelp.getContent(book, chapter).let { content ->
-                    val (contentFix, resources) = fixPic(
-                        book,
-                        content ?: if (chapter.isVolume) "" else "null",
-                        chapter
-                    )
-                    epubBook.resources.addAll(resources)
-                    val content1 = contentProcessor
+                    chapter.isVip = false
+                    val processed = contentProcessor
                         .getContent(
                             book,
                             chapter,
-                            contentFix,
+                            content ?: if (chapter.isVolume) "" else "null",
                             includeTitle = false,
                             useReplace = useReplace,
                             chineseConvert = false,
                             reSegment = false
                         ).toString()
+                    val (content1, resources) = fixPic(book, processed, chapter)
+                    epubBook.resources.addAll(resources)
                     val title = chapter.run {
                         // 不导出vip标识
                         isVip = false

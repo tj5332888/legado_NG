@@ -17,7 +17,7 @@ import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.ConcurrentRateLimiter
-import io.legado.app.help.JsExtensions
+import io.legado.app.help.JsHttpExtensions
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.exoplayer.ExoPlayerHelper
 import io.legado.app.help.glide.GlideHeaders
@@ -101,7 +101,7 @@ class AnalyzeUrl(
     headerMapF: Map<String, String>? = null,
     hasLoginHeader: Boolean = true,
     private val infoMap: MutableMap<String, String>? = null
-) : JsExtensions {
+) : JsHttpExtensions {
     constructor(mUrl: String) : this(mUrl, null)
 
     var ruleUrl = ""

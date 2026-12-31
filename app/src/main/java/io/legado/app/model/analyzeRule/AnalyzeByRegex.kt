@@ -7,6 +7,7 @@ import java.util.regex.Pattern
 object AnalyzeByRegex {
 
     fun getElement(res: String, regs: Array<String>, index: Int = 0): List<String>? {
+        if (index !in regs.indices) return null
         var vIndex = index
         val resM = Pattern.compile(regs[vIndex]).matcher(res)
         if (!resM.find()) {
@@ -17,7 +18,7 @@ object AnalyzeByRegex {
             // 新建容器
             val info = arrayListOf<String>()
             for (groupIndex in 0..resM.groupCount()) {
-                info.add(resM.group(groupIndex)!!)
+                info.add(resM.group(groupIndex) ?: "")
             }
             info
         } else {
@@ -30,6 +31,7 @@ object AnalyzeByRegex {
     }
 
     fun getElements(res: String, regs: Array<String>, index: Int = 0): List<List<String>> {
+        if (index !in regs.indices) return arrayListOf()
         var vIndex = index
         val resM = Pattern.compile(regs[vIndex]).matcher(res)
         if (!resM.find()) {

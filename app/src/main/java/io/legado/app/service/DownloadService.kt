@@ -64,6 +64,19 @@ class DownloadService : BaseService() {
         unregisterReceiver(downloadReceiver)
     }
 
+    // 应用更新包走系统 DownloadManager 下载且需要完成后做 SHA-256 校验并唤起安装：
+    // 划掉最近任务时若仍有未完成更新下载则保留服务，避免只下完文件却不弹安装。
+    override val stopOnTaskRemoved: Boolean
+        get() {
+            val hasPendingUpdate = synchronized(this) {
+                downloads.entries.any { entry ->
+                    !completeDownloads.contains(entry.key) &&
+                        !entry.value.expectedSha256.isNullOrBlank()
+                }
+            }
+            return !hasPendingUpdate
+        }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             IntentAction.start -> startDownload(

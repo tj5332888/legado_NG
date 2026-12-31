@@ -63,11 +63,15 @@ abstract class BaseService : LifecycleService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    /** 最近任务被移除时是否直接停止服务；依赖系统 DownloadManager 后台续传的服务可覆写为 false。 */
+    protected open val stopOnTaskRemoved: Boolean
+        get() = true
+
     @CallSuper
     override fun onTaskRemoved(rootIntent: Intent?) {
         LogUtils.d(simpleName, "onTaskRemoved")
         super.onTaskRemoved(rootIntent)
-        stopSelf()
+        if (stopOnTaskRemoved) stopSelf()
     }
 
     override fun onBind(intent: Intent): IBinder? {

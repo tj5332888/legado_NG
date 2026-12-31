@@ -636,33 +636,36 @@ class ReadRssActivity : VMBaseActivity<NgActionMenuHostBinding, ReadRssViewModel
                         addHeader(key, value)
                     }
                 }
-                res.headers("Set-Cookie").forEach { setCookie ->
-                    webCookieManager.setCookie(url, setCookie)
-                }
-                val body = res.body
-                val contentType = body.contentType()
-                val mimeType = contentType?.toString()?.substringBefore(";") ?: "text/html"
-                val charset = contentType?.charset() ?: Charsets.UTF_8
-                val charsetSre = charset.name()
-                val bodyText = res.decompressForText().body.text().let { originalText ->
-                    val headIndex = originalText.indexOf("<head", ignoreCase = true)
-                    if (headIndex >= 0) {
-                        val closingHeadIndex = originalText.indexOf('>', startIndex = headIndex)
-                        if (closingHeadIndex >= 0) {
-                            val insertPos = closingHeadIndex + 1
-                            StringBuilder(originalText).insert(insertPos, JS_URL).toString()
+                return res.use { response ->
+                    val finalUrl = response.request.url.toString()
+                    response.headers("Set-Cookie").forEach { setCookie ->
+                        // Cookie 绑定最终响应 URL（跳转后的域名），而不是原始请求域名。
+                        webCookieManager.setCookie(finalUrl, setCookie)
+                    }
+                    val contentType = response.body.contentType()
+                    val mimeType = contentType?.toString()?.substringBefore(";") ?: "text/html"
+                    val charset = contentType?.charset() ?: Charsets.UTF_8
+                    val charsetSre = charset.name()
+                    val bodyText = response.decompressForText().body.text().let { originalText ->
+                        val headIndex = originalText.indexOf("<head", ignoreCase = true)
+                        if (headIndex >= 0) {
+                            val closingHeadIndex = originalText.indexOf('>', startIndex = headIndex)
+                            if (closingHeadIndex >= 0) {
+                                val insertPos = closingHeadIndex + 1
+                                StringBuilder(originalText).insert(insertPos, JS_URL).toString()
+                            } else {
+                                originalText
+                            }
                         } else {
                             originalText
                         }
-                    } else {
-                        originalText
                     }
+                    WebResourceResponse(
+                        mimeType,
+                        charsetSre,
+                        ByteArrayInputStream(bodyText.toByteArray(charset))
+                    )
                 }
-                return WebResourceResponse(
-                    mimeType,
-                    charsetSre,
-                    ByteArrayInputStream(bodyText.toByteArray(charset))
-                )
             } catch (_: Exception) {
                 return null
             }

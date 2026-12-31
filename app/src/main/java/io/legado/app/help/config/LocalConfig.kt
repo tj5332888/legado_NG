@@ -17,6 +17,10 @@ by appCtx.getSharedPreferences("local", Context.MODE_PRIVATE) {
     private const val versionCodeKey = "appVersionCode"
     private const val rssSourceVersionKey = "rssSourceVersion"
     private const val rssSourceVersion = 8
+    private const val txtTocRuleVersionKey = "txtTocRuleVersion"
+    private const val txtTocRuleVersion = 3
+    private const val dictRuleVersionKey = "needUpDictRule"
+    private const val dictRuleVersion = 2
 
     /**
      * 本地密码,用来对需要备份的敏感信息加密,如 webdav 配置等
@@ -55,8 +59,9 @@ by appCtx.getSharedPreferences("local", Context.MODE_PRIVATE) {
     val ruleHelpVersionIsLast: Boolean
         get() = isLastVersion(1, "ruleHelpVersion")
 
+    // 只读判断，不能在 getter 里写版本号：必须等导入成功后再 mark*Updated，失败下次冷启动重试。
     val needUpTxtTocRule: Boolean
-        get() = !isLastVersion(3, "txtTocRuleVersion")
+        get() = getInt(txtTocRuleVersionKey, 0) < txtTocRuleVersion
 
     val needUpRssSources: Boolean
         get() = getInt(rssSourceVersionKey, 0) < rssSourceVersion
@@ -65,8 +70,16 @@ by appCtx.getSharedPreferences("local", Context.MODE_PRIVATE) {
         edit { putInt(rssSourceVersionKey, rssSourceVersion) }
     }
 
+    fun markTxtTocRulesUpdated() {
+        edit { putInt(txtTocRuleVersionKey, txtTocRuleVersion) }
+    }
+
     val needUpDictRule: Boolean
-        get() = !isLastVersion(2, "needUpDictRule")
+        get() = getInt(dictRuleVersionKey, 0) < dictRuleVersion
+
+    fun markDictRulesUpdated() {
+        edit { putInt(dictRuleVersionKey, dictRuleVersion) }
+    }
 
     var versionCode
         get() = getLong(versionCodeKey, 0)

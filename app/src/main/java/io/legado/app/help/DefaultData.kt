@@ -48,21 +48,31 @@ object DefaultData {
         val isAppUpgrade = LocalConfig.versionCode < AppConst.appInfo.versionCode
         val isFreshInstall = LocalConfig.versionCode == 0L
         val shouldUpgradeRssSources = LocalConfig.needUpRssSources
-        if (isAppUpgrade || shouldUpgradeRssSources) {
+        val needUpTocRules = LocalConfig.needUpTxtTocRule
+        val needUpDictRules = LocalConfig.needUpDictRule
+        if (isAppUpgrade || shouldUpgradeRssSources || needUpTocRules || needUpDictRules) {
             Coroutine.async {
-                if (isAppUpgrade && LocalConfig.needUpTxtTocRule) {
-                    importDefaultTocRules()
+                // 每项独立执行且只在成功后落标记：单项失败不影响其余项，下次冷启动会重试。
+                // 各自使用独立数据版本键判断，不受 MainActivity 写入 appVersionCode 时机影响。
+                if (needUpTocRules) {
+                    runCatching { importDefaultTocRules() }
+                        .onSuccess { LocalConfig.markTxtTocRulesUpdated() }
+                        .onFailure { it.printOnDebug() }
                 }
                 if (shouldUpgradeRssSources) {
-                    if (isFreshInstall && appDb.rssSourceDao.size == 0) {
-                        importDefaultRssSources()
-                    } else {
-                        upgradeDefaultRssSources()
-                    }
-                    LocalConfig.markRssSourcesUpdated()
+                    runCatching {
+                        if (isFreshInstall && appDb.rssSourceDao.size == 0) {
+                            importDefaultRssSources()
+                        } else {
+                            upgradeDefaultRssSources()
+                        }
+                        LocalConfig.markRssSourcesUpdated()
+                    }.onFailure { it.printOnDebug() }
                 }
-                if (isAppUpgrade && LocalConfig.needUpDictRule) {
-                    importDefaultDictRules()
+                if (needUpDictRules) {
+                    runCatching { importDefaultDictRules() }
+                        .onSuccess { LocalConfig.markDictRulesUpdated() }
+                        .onFailure { it.printOnDebug() }
                 }
             }.onError {
                 it.printOnDebug()

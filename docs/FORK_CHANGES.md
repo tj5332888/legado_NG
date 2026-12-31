@@ -34,6 +34,8 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `8bc31f11a` | 参考 LegadoTeam `8a06290a1` 在 `RhinoContext.initStandardObjects` 提前获取 `JSON` 属性完成惰性初始化，避免共享 scope 多线程首次访问 JSON 的并发初始化竞态。新增 `RhinoJsonEagerInitTest`（6 线程 300 次并发 parse/stringify） |
+| `8b0c5ab9f` | 参考 LegadoTeam `6d0b0a87c` 后台任务 WebView 不复用曾挂载到窗口的池实例：`VisibleWebView` 记录 `hasBeenAttachedToWindow`，`WebViewPool.acquire(forBackground)` 优先选未挂载实例，`BackstageWebView` 传入 `true`。新增 `WebViewPoolBackgroundAcquireTest` 1 条 |
 | `4eb528949` | 参考 LegadoTeam `5198645f0` 修复 Cronet 跨域重定向携带 `Authorization`：`buildRedirectRequest` 在 scheme/host/port 任一变化时剥除 `Authorization` 头（防泄露与预签名 CDN 403）。新增 `CronetRedirectAuthTest` 3 条 |
 | `961924a06` | 参考 LegadoTeam `35eb2ccba` 修复已取消后台 WebView 干扰复用实例：`destroy` 幂等并 `removeCallbacksAndMessages(null)` 清除待执行重试任务；协程取消后 posted `load()` 不再去池里取实例加载。新增 `BackstageWebViewDestroyGuardTest` 1 条 |
 | `292f9f436` | 参考 LegadoTeam `74f8406fa` 修复备份先删/截断旧文件风险：新增 `BackupDestination.kt` 本地先写 `.part` 再原子替换，SAF 先写临时文档并回读 SHA-256 校验、保留旧名可回滚后再替换。新增 `BackupDestinationTest` 4 条 |
@@ -79,6 +81,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `961924a06` 构建）：versionName `3.27.010100`，versionCode `28131`，
-  文件名 `legado-ng-feature-release-3.27.010100-vc28131.apk`，
-  APK SHA-256 `2933AF8211C027D16EB8898BF065B55BD3B6F274074784F0C46856EF34B48012`。
+- 2027-01-01 最新稳定包（由 `8b0c5ab9f` 构建）：versionName `3.27.010101`，versionCode `28134`，
+  文件名 `legado-ng-feature-release-3.27.010101-vc28134.apk`，
+  APK SHA-256 `843E56C8897FB0D38A54B173437395718CFBA123CBCCA7130E2A81F3F090C56E`。

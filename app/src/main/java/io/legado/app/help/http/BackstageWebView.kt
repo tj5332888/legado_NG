@@ -69,6 +69,7 @@ class BackstageWebView(
     private val mHandler = Handler(Looper.getMainLooper())
     private var callback: Callback? = null
     private var pooledWebView: PooledWebView? = null
+    private val destroyed = java.util.concurrent.atomic.AtomicBoolean(false)
     private var resolvedSource: BaseSource? = source
 
     suspend fun getStrResponse(): StrResponse = withTimeout(timeout ?: 60000L) {
@@ -80,13 +81,13 @@ class BackstageWebView(
             }
             callback = object : Callback() {
                 override fun onResult(response: StrResponse) {
-                    if (!block.isCompleted) {
+                    if (block.isActive) {
                         block.resume(response)
                     }
                 }
 
                 override fun onError(error: Throwable) {
-                    if (!block.isCompleted)
+                    if (block.isActive)
                         block.resumeWithException(error)
                 }
             }
@@ -94,11 +95,15 @@ class BackstageWebView(
                 delayTime = 900L
             }
             runOnUI {
+                if (!block.isActive || destroyed.get()) {
+                    destroy()
+                    return@runOnUI
+                }
                 try {
                     load()
                 } catch (error: Throwable) {
                     destroy()
-                    block.resumeWithException(error)
+                    if (block.isActive) block.resumeWithException(error)
                 }
             }
         }
@@ -179,6 +184,9 @@ class BackstageWebView(
     }
 
     private fun destroy() {
+        if (!destroyed.compareAndSet(false, true)) return
+        // 移除本实例所有尚未执行的重试/延迟任务，避免在回池复用的 WebView 上执行旧规则。
+        mHandler.removeCallbacksAndMessages(null)
         pooledWebView?.let { WebViewPool.release(it) }
         pooledWebView = null
     }
@@ -262,14 +270,16 @@ class BackstageWebView(
                 "$getInjectionString\n$mJavaScript"
             } else mJavaScript
             override fun run() {
+                if (destroyed.get() || pooledWebView == null) return
                 mWebView.get()?.evaluateJavascript(jsStr) {
-                    if (pooledWebView != null) {
+                    if (!destroyed.get() && pooledWebView != null) {
                         handleResult(it)
                     }
                 }
             }
 
             private fun handleResult(result: String) = Coroutine.async {
+                if (destroyed.get()) return@async
                 if (result.isNotEmpty() && result != "null") {
                     val content = StringEscapeUtils.unescapeJson(result)
                         .replace(quoteRegex, "")
@@ -297,7 +307,7 @@ class BackstageWebView(
                     intervals.last()
                 }
                 retry++
-                mHandler.postDelayed(this@EvalJsRunnable, nextDelay)
+                if (!destroyed.get()) mHandler.postDelayed(this@EvalJsRunnable, nextDelay)
             }
 
             private fun buildStrResponse(content: String): StrResponse {

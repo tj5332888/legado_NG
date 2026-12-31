@@ -624,6 +624,39 @@ class CacheBookQueueTest {
         model.download(this, Dispatchers.Unconfined)
         assertSame(replacement, CacheBook.cacheBookMap[book.bookUrl])
     }
+
+    @Test
+    fun cancelStopsOnlyTheRequestedBook() {
+        val otherBook = book.copy(bookUrl = "cancel-other", name = "另一本")
+        val other = CacheBook.getOrCreate(source, otherBook)
+        model.addDownload(0, 0)
+        other.addDownload(0, 0)
+
+        CacheBook.cancel(book.bookUrl)
+
+        assertFalse(model.isRun())
+        assertFalse(CacheBook.cacheBookMap.containsKey(book.bookUrl))
+        assertTrue(other.isRun())
+        assertEquals(1, other.waitCount)
+        assertSame(other, CacheBook.cacheBookMap[otherBook.bookUrl])
+    }
+
+    @Test
+    fun closeStopsAllQueuedWorkAndResetsPauseState() {
+        val otherBook = book.copy(bookUrl = "close-other", name = "另一本")
+        val other = CacheBook.getOrCreate(source, otherBook)
+        model.addDownload(0, 0)
+        other.addDownload(0, 0)
+        CacheBook.setUserPaused(true)
+
+        CacheBook.close()
+
+        assertTrue(CacheBook.cacheBookMap.isEmpty())
+        assertFalse(CacheBook.isRun)
+        assertFalse(CacheBook.isUserPaused)
+        assertFalse(model.isRun())
+        assertFalse(other.isRun())
+    }
 }
 
 class CacheBookQueueApplication : Application() {

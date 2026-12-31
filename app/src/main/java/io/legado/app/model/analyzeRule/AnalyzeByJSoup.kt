@@ -93,10 +93,15 @@ class AnalyzeByJSoup(doc: Any) {
                 val temp: ArrayList<String>? =
                     if (sourceRule.isCss) {
                         val lastIndex = ruleStrX.lastIndexOf('@')
-                        getResultLast(
-                            element.select(ruleStrX.take(lastIndex)),
-                            ruleStrX.substring(lastIndex + 1)
-                        )
+                        if (lastIndex > 0) {
+                            getResultLast(
+                                element.select(ruleStrX.take(lastIndex)),
+                                ruleStrX.substring(lastIndex + 1)
+                            )
+                        } else {
+                            // @CSS: 只写选择器未带 @后缀 时默认取文本，避免 take(-1) 抛 IllegalArgumentException
+                            getResultLast(element.select(ruleStrX), "text")
+                        }
                     } else {
                         getResultList(ruleStrX)
                     }

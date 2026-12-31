@@ -321,6 +321,8 @@ object CacheBook {
         /** 本次请求的总章节数与已完成数,用于书卡进度环与通知栏进度。 */
         private var progressTotal = 0
         private var progressDone = 0
+        /** 本次请求范围内尚未处理完的章节；只统计请求范围，前台阅读不污染进度。 */
+        private val progressRemaining = hashSetOf<Int>()
 
         val waitCount get() = waitDownloadSet.size
         val onDownloadCount get() = onDownloadSet.size
@@ -411,6 +413,8 @@ object CacheBook {
             }
             progressTotal = (end - start + 1).coerceAtLeast(0)
             progressDone = 0
+            progressRemaining.clear()
+            progressRemaining.addAll(start..end)
             if (isRun()) cacheBookMap[book.bookUrl] = this
             publishState()
         }
@@ -423,10 +427,17 @@ object CacheBook {
             downloadCompletions.remove(index)?.complete(Unit)
         }
 
+        // Called under the model lock.
+        private fun markProgressDone(index: Int) {
+            if (progressRemaining.remove(index)) {
+                progressDone++
+            }
+        }
+
         @Synchronized
         private fun onSuccess(chapter: BookChapter) {
             finishDownload(chapter.index)
-            progressDone++
+            markProgressDone(chapter.index)
             successDownloadSet.add(chapter.primaryStr())
             errorDownloadMap.remove(chapter.primaryStr())
         }
@@ -548,9 +559,14 @@ object CacheBook {
             generation: Long?,
             chapterIndex: Int
         ) {
-            val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, chapterIndex) ?: return
+            val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, chapterIndex)
+            if (chapter == null) {
+                markProgressDone(chapterIndex)
+                return
+            }
             if (chapter.isVolume) {
                 /** 修正下载计数 */
+                markProgressDone(chapterIndex)
                 postEvent(EventBus.SAVE_CONTENT, Pair(book, chapter))
                 return
             }
@@ -563,6 +579,7 @@ object CacheBook {
             val cachedContent = BookHelp.getContent(requestBook, chapter)
             if (hasCompleteChapterImages(requestBook, chapter, cachedContent)) {
                 errorDownloadMap.remove(chapter.primaryStr())
+                markProgressDone(chapter.index)
                 return
             }
             if (hasUsableChapterCacheContent(requestBook, cachedContent)) {

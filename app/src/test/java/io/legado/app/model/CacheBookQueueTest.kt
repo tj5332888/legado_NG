@@ -109,15 +109,49 @@ class CacheBookQueueTest {
         model.download(this, Dispatchers.Unconfined)
         assertFalse(CacheBook.cacheBookMap.containsKey(book.bookUrl))
         assertEquals("已缓存的正文", BookHelp.getContent(book, chapter))
+        assertEquals(1 to 1, model.progress)
+    }
+
+    @Test
+    fun progressCountsCachedChaptersAndVolumeEntriesAsProcessed() = runBlocking {
+        val cached = chapter.copy(index = 1, url = "chapter-1")
+        val volume = chapter.copy(index = 2, url = "chapter-2", isVolume = true)
+        appDb.bookChapterDao.insert(cached, volume)
+        BookHelp.saveText(book, cached, "已缓存的正文")
+        model.addDownload(1, 2)
+        assertEquals(0 to 2, model.progress)
+
+        model.download(this, Dispatchers.Unconfined)
+        assertEquals(1 to 2, model.progress)
+        assertSame(model, CacheBook.cacheBookMap[book.bookUrl])
+
+        model.download(this, Dispatchers.Unconfined)
+        assertEquals(2 to 2, model.progress)
+        assertFalse(CacheBook.cacheBookMap.containsKey(book.bookUrl))
+    }
+
+    @Test
+    fun foregroundReadOutsideRequestedRangeDoesNotAdvanceProgress() = runBlocking {
+        val foreground = chapter.copy(index = 1, url = "chapter-1")
+        appDb.bookChapterDao.insert(foreground)
+        BookHelp.saveText(book, foreground, "前台正文")
+        model.addDownload(0, 0)
+        assertEquals(0 to 1, model.progress)
+
+        assertEquals("前台正文", model.downloadAwait(foreground, generation = null))
+        assertEquals(0 to 1, model.progress)
     }
 
     @Test
     fun missingChapterAndVolumeCanFinishTheBatch() = runBlocking {
         appDb.bookChapterDao.update(chapter.copy(isVolume = true))
         model.addDownload(0, 1)
+        assertEquals(0 to 2, model.progress)
         model.download(this, Dispatchers.Unconfined)
+        assertEquals(1 to 2, model.progress)
         assertSame(model, CacheBook.cacheBookMap[book.bookUrl])
         model.download(this, Dispatchers.Unconfined)
+        assertEquals(2 to 2, model.progress)
         assertFalse(CacheBook.cacheBookMap.containsKey(book.bookUrl))
     }
 

@@ -203,6 +203,27 @@ class AnalyzeRule(
         return getStringList(ruleList, mContent, isUrl)
     }
 
+    /**
+     * 对象型条目（Rhino 的 NativeObject、Gson 的 LinkedTreeMap）按规则类型取值。
+     * 裸键 `name` 仍按字面键名访问；`$.name` 走 JSONPath，`@js:` 走 evalJS，避免书源把
+     * 字段规则写成 `$.name` 时当成字面属性名取空导致条目被丢弃。
+     */
+    private fun getObjectItemResult(item: Map<*, *>, sourceRule: SourceRule, asList: Boolean): Any? {
+        return when (sourceRule.mode) {
+            Mode.Js -> evalJS(sourceRule.rule, item)
+            Mode.Json -> if (asList) {
+                getAnalyzeByJSonPath(item).getStringList(sourceRule.rule)
+            } else {
+                getAnalyzeByJSonPath(item).getString(sourceRule.rule)
+            }
+            else -> if (sourceRule.getParamSize() > 1) {
+                sourceRule.rule
+            } else {
+                if (asList) item[sourceRule.rule] else item[sourceRule.rule]?.toString()
+            }
+        }
+    }
+
     @JvmOverloads
     fun getStringList(
         ruleList: List<SourceRule>,
@@ -213,17 +234,12 @@ class AnalyzeRule(
         val content = mContent ?: this.content
         if (content != null && ruleList.isNotEmpty()) {
             result = content
-            if (result is NativeObject) {
+            if (result is NativeObject || result is LinkedTreeMap<*, *>) {
+                val item = result as Map<*, *>
                 val sourceRule = ruleList.first()
                 putRule(sourceRule.putMap)
-                sourceRule.makeUpRule(result)
-                result = if (sourceRule.getParamSize() > 1) {
-                    // get {{}}
-                    sourceRule.rule
-                } else {
-                    // 键值直接访问
-                    result[sourceRule.rule]
-                }
+                sourceRule.makeUpRule(item)
+                result = getObjectItemResult(item, sourceRule, asList = true)
                 result?.let {
                     if (sourceRule.replaceRegex.isNotEmpty() && it is List<*>) {
                         result = it.map { o ->
@@ -233,9 +249,6 @@ class AnalyzeRule(
                         result = replaceRegex(result.toString(), sourceRule)
                     }
                 }
-            } else if (result is LinkedTreeMap<*, *>) {
-                // 键值直接访问
-                result = result[ruleList.first().rule]
             } else {
                 for (sourceRule in ruleList) {
                     putRule(sourceRule.putMap)
@@ -313,22 +326,14 @@ class AnalyzeRule(
         val content = mContent ?: this.content
         if (content != null && ruleList.isNotEmpty()) {
             result = content
-            if (result is NativeObject) {
+            if (result is NativeObject || result is LinkedTreeMap<*, *>) {
+                val item = result as Map<*, *>
                 val sourceRule = ruleList.first()
                 putRule(sourceRule.putMap)
-                sourceRule.makeUpRule(result)
-                result = if (sourceRule.getParamSize() > 1) {
-                    // get {{}}
-                    sourceRule.rule
-                } else {
-                    // 键值直接访问
-                    result[sourceRule.rule]?.toString()
-                }?.let {
-                    replaceRegex(it, sourceRule)
+                sourceRule.makeUpRule(item)
+                result = getObjectItemResult(item, sourceRule, asList = false)?.let {
+                    replaceRegex(it.toString(), sourceRule)
                 }
-            } else if (result is LinkedTreeMap<*, *>) {
-                // 键值直接访问
-                result = result[ruleList.first().rule]?.toString()
             } else {
                 for (sourceRule in ruleList) {
                     putRule(sourceRule.putMap)

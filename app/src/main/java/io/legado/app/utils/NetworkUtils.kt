@@ -244,6 +244,8 @@ object NetworkUtils {
 
     /**
      * Get local Ip address.
+     * 过滤 VPN 隧道网卡地址，并将局域网私网地址排在前面，
+     * 避免开启 VPN 后 Web/MCP 服务通知栏和剪贴板优先显示外部无法访问的 tun 地址。
      */
     fun getLocalIPAddress(): List<InetAddress> {
         val enumeration: Enumeration<NetworkInterface>
@@ -254,19 +256,39 @@ object NetworkUtils {
             return emptyList()
         }
 
-        val addressList = mutableListOf<InetAddress>()
+        val candidates = mutableListOf<Pair<String, InetAddress>>()
 
         while (enumeration.hasMoreElements()) {
             val nif = enumeration.nextElement()
+            if (!nif.isUp) continue
             val addresses = nif.inetAddresses ?: continue
             while (addresses.hasMoreElements()) {
                 val address = addresses.nextElement()
                 if (!address.isLoopbackAddress && isIPv4Address(address.hostAddress)) {
-                    addressList.add(address)
+                    candidates.add(nif.name.orEmpty() to address)
                 }
             }
         }
-        return addressList
+        return prioritizeLanAddresses(candidates)
+    }
+
+    internal fun prioritizeLanAddresses(candidates: List<Pair<String, InetAddress>>): List<InetAddress> {
+        val tunnelPrefixes = listOf("tun", "ppp", "wg", "tap", "utun")
+        return candidates
+            .filterNot { (name, _) ->
+                val lower = name.lowercase()
+                tunnelPrefixes.any { lower.startsWith(it) }
+            }
+            .distinctBy { (_, address) -> address.hostAddress }
+            .sortedBy { (name, address) ->
+                val lower = name.lowercase()
+                when {
+                    lower.startsWith("wlan") || lower.startsWith("eth") -> 0
+                    address.isSiteLocalAddress -> 1
+                    else -> 2
+                }
+            }
+            .map { it.second }
     }
 
     /**

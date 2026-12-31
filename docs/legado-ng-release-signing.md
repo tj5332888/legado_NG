@@ -28,8 +28,11 @@
 
 ```
 apksigner verify --print-certs <apk>
-openssl x509 -in docs/legado-ng-release-cert.pem -noout -fingerprint -sha256
+keytool -printcert -file docs/legado-ng-release-cert.pem
 ```
+
+`apksigner` 输出的 `Signer #1 certificate SHA-256 digest` 应与 `keytool` 列出的当前公钥证书
+SHA-256 指纹（`5A:6C:…:4B:58`）一致。Windows 工作区自带 JDK，可直接用 `keytool`，不依赖另装 OpenSSL。
 
 ## 历史签名（均已废弃，无法与当前签名线互相覆盖升级）
 

@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `9a46f1a3a` | 参考 HapeLee `67db72399` 修复排版配置非原子写丢配置：`ReadBookConfig.save()` 原先 `delete` 再 `writeText`（杀进程或并发写会丢全部排版预设/留半截 JSON）；新增 `FileUtils.writeTextAtomic`（同目录 `.tmp` 直写并校验字节数 + `Files.move(REPLACE_EXISTING)` 原子覆盖，失败抛异常且保留旧文件）。新增测试 2 条，相关共 39 条通过 |
 | `16cb90513` | 参考 HapeLee `adb42c18d` 修复 Web `saveRule`/`delete` 替换规则成功仍返回 `isSuccess=false`：成功分支补 `returnData.setData(rule)`（`ReturnData` 默认 `isSuccess=false`）。新增 `ReplaceRuleControllerTest` |
 | `c25cde699` | 参考 HapeLee `18f5138db` 修复前台服务启动超时风险：`BaseReadAloudService`/`AudioPlayService` 的 `startForeground` 原先包在异步 `execute` 协程里延迟执行且状态回传失真，改为生命周期栈上同步调用，防系统超时强杀进程 |
 | `2d2de9507` | 参考 HapeLee `fec7e6aa6` 统一 Rhino 上下文入口与包装器时序：4 处 `Context.enter() as RhinoContext` 裸强转改走 `enterRhinoContext()`（提为 public，避免线程被普通 Context 污染后强转崩且无法退出），并将 `App.initRhino()`（WrapFactory 注册）提前到慢协程前，防冷启动早期脚本缺 Native 包装器。新增测试 1 条，Rhino 相关共 45 条通过 |
@@ -95,6 +96,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `c25cde699` 构建）：versionName `3.27.010103`，versionCode `28158`，
-  文件名 `legado-ng-feature-release-3.27.010103-vc28158.apk`，
-  APK SHA-256 `B6088764CDFABC8E5F0272A41A5127A14F46C2805706B378636D495300E587D0`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010103`，versionCode `28160`，
+  文件名 `legado-ng-feature-release-3.27.010103-vc28160.apk`，
+  APK SHA-256 `5008028F8021490E2A188D60136F657BF59F7769736521923A4BEF83AC520700`。

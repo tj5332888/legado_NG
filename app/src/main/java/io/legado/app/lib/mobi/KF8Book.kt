@@ -60,12 +60,7 @@ class KF8Book(
         toc!!.forEach(::fmap)
     }
 
-    fun parsePosURI(href: String): KF8Pos? {
-        val match = kindlePosRegex.find(href) ?: return null
-        val fid = match.groupValues[1].toInt(32)
-        val off = match.groupValues[2].toInt(32)
-        return KF8Pos(fid, off)
-    }
+    fun parsePosURI(href: String): KF8Pos? = parseKindlePosUri(href)
 
     private fun parseResourceURI(href: String): KF8Resource? {
         val match = kindleResourceRegex.find(href) ?: return null
@@ -101,50 +96,30 @@ class KF8Book(
 
     fun getTextByHref(href: String, nextHref: String): String {
         val pos = parsePosURI(href) ?: return ""
-        val nextPos = parsePosURI(nextHref) ?: return ""
         val index = getIndexByFID(pos.fid)
-        val nextIndex = getIndexByFID(nextPos.fid)
+        val section = sections.getOrNull(index) ?: return ""
+        // 最后一章没有下一章目录位置：读到本节末尾，而不是因解析不到 nextHref 直接返回空串。
+        val sectionEnd = parsePosURI(nextHref)?.takeIf { getIndexByFID(it.fid) == index }
         val startFid = pos.fid
-        val endFid = if (index == nextIndex) nextPos.fid else Int.MAX_VALUE
-        val section = sections[index]
+        val endFid = sectionEnd?.fid ?: Int.MAX_VALUE
         val skel = section.skeleton
         val droppedFrags = section.frags.filter { it.index < startFid }
-        var droppedFragsLength = droppedFrags.sumOf { it.length }
+        val droppedFragsLength = droppedFrags.sumOf { it.length }
         val frags = section.frags.filter { it.index in startFid..endFid }
-        val length = skel.length + frags.sumOf { it.length }
+        if (frags.isEmpty() || pos.offset !in 0..frags.first().length) return ""
+        if (sectionEnd != null && (sectionEnd.offset !in 0..frags.last().length ||
+                startFid == endFid && sectionEnd.offset < pos.offset)) return ""
+        val lastFragDroppedLength = sectionEnd?.let { frags.last().length - it.offset } ?: 0
         val raw = getRaw(skel.offset, section.length)
-        val lastFragDroppedLength =
-            if (index == nextIndex) frags.last().length - nextPos.offset else 0
-        val skeleton = ByteArray(length - pos.offset - lastFragDroppedLength)
-        var leftBytes = skeleton.size
-        raw.copyInto(skeleton, 0, 0, skel.length)
-        leftBytes -= skel.length
-        for ((i, frag) in frags.withIndex()) {
-            val isFirstFrag = i == 0
-            val isLastFrag = i == frags.lastIndex
-            val insertOffset = frag.insertOffset - skel.offset - droppedFragsLength
-            val offset = skel.length + frag.offset
-            skeleton.copyInto(
-                skeleton,
-                insertOffset + frag.length -
-                        (if (isFirstFrag) pos.offset else 0) -
-                        (if (isLastFrag) lastFragDroppedLength else 0),
-                insertOffset,
-                skeleton.size - leftBytes
-            )
-            raw.copyInto(
-                skeleton,
-                insertOffset,
-                offset + if (isFirstFrag) pos.offset else 0,
-                offset + frag.length - if (isLastFrag) lastFragDroppedLength else 0
-            )
-            leftBytes -= frag.length -
-                    (if (isFirstFrag) pos.offset else 0) -
-                    (if (isLastFrag && index == nextIndex) nextPos.offset else 0)
-            if (isFirstFrag) {
-                droppedFragsLength += pos.offset
-            }
-        }
+        val skeleton = assembleKf8Body(
+            raw = raw,
+            skelLength = skel.length,
+            skelOffset = skel.offset,
+            frags = frags,
+            initialDroppedLength = droppedFragsLength,
+            posOffset = pos.offset,
+            lastFragDroppedLength = lastFragDroppedLength,
+        )
         return String(skeleton, charset)
     }
 
@@ -265,8 +240,50 @@ class KF8Book(
 
     companion object {
         val kindlePosRegex = "kindle:pos:fid:(\\w+):off:(\\w+)".toRegex()
+
+        internal fun parseKindlePosUri(href: String): KF8Pos? {
+            val match = kindlePosRegex.find(href) ?: return null
+            val fid = match.groupValues[1].toIntOrNull(32) ?: return null
+            val off = match.groupValues[2].toIntOrNull(32) ?: return null
+            return KF8Pos(fid, off)
+        }
         val kindleResourceRegex =
             "kindle:(flow|embed):(\\w+)(?:\\?mime=(\\w+/[-+.\\w]+))?".toRegex()
     }
 
+}
+
+/**
+ * 纯字节拼装：把片段按插入位置写入骨架缓冲区，并按起点偏移与末尾截断长度裁剪。
+ * 抽成独立函数以便不依赖 PDB 文件直接验证边界（含最后一章无下一位置的场景）。
+ */
+internal fun assembleKf8Body(
+    raw: ByteArray,
+    skelLength: Int,
+    skelOffset: Int,
+    frags: List<io.legado.app.lib.mobi.entities.Fragment>,
+    initialDroppedLength: Int,
+    posOffset: Int,
+    lastFragDroppedLength: Int,
+): ByteArray {
+    val length = skelLength + frags.sumOf { it.length }
+    val skeleton = ByteArray(length - posOffset - lastFragDroppedLength)
+    var leftBytes = skeleton.size
+    var droppedFragsLength = initialDroppedLength
+    raw.copyInto(skeleton, 0, 0, skelLength)
+    leftBytes -= skelLength
+    for ((i, frag) in frags.withIndex()) {
+        val insertOffset = frag.insertOffset - skelOffset - droppedFragsLength
+        val offset = skelLength + frag.offset
+        val start = if (i == 0) posOffset else 0
+        val end = frag.length - if (i == frags.lastIndex) lastFragDroppedLength else 0
+        val insertLength = end - start
+        skeleton.copyInto(skeleton, insertOffset + insertLength, insertOffset, skeleton.size - leftBytes)
+        raw.copyInto(skeleton, insertOffset, offset + start, offset + end)
+        leftBytes -= insertLength
+        if (i == 0) {
+            droppedFragsLength += posOffset
+        }
+    }
+    return skeleton
 }

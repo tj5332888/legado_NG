@@ -89,6 +89,8 @@ class KF6Book(
         var position = 0
         while (true) {
             if (!matcher.find()) {
+                // 文件末尾遇到最后一个分页符时，避免零长度读取后重复扫描同一缓冲区。
+                if (droppedOffset + buffer.limit() == available) break
                 buffer.position(position)
                 if (buffer.limit() == buffer.capacity()) {
                     if (position > 0) {
@@ -120,7 +122,8 @@ class KF6Book(
                 sections.add(section)
             }
         }
-        if (nextStart > 0) {
+        // 没有分页标记的书整本书就是一个章节，也必须生成末尾节。
+        if (nextStart < available) {
             val last = sections.lastOrNull()
             val index = sections.size
             val start = nextStart

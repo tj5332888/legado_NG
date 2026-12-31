@@ -102,6 +102,16 @@ class BookshelfCacheViewModelTest {
             withTimeout(1000) { assertEquals(9, intervalWaiter.await()) }
             assertNull(ReadingPaceController.statusText)
 
+            lastFinishMap()["vm-manual"] = System.currentTimeMillis()
+            val manualWaiter = async(Dispatchers.Default) {
+                ReadingPaceController.withPacedTurn("vm-manual") { 11 }
+            }
+            awaitStatus()
+            // 从手动间隔切回内置默认节奏：已按旧手动长间隔开始的等待应立即结束。
+            viewModel.setPaceManualEnabled(false)
+            withTimeout(1000) { assertEquals(11, manualWaiter.await()) }
+            assertNull(ReadingPaceController.statusText)
+
             lastFinishMap()["vm-global"] = System.currentTimeMillis()
             val globalWaiter = async(Dispatchers.Default) {
                 ReadingPaceController.withPacedTurn("vm-global") { 10 }

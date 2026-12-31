@@ -211,6 +211,8 @@ internal class BookshelfCacheViewModel(application: Application) : BaseViewModel
     fun setPaceManualEnabled(enabled: Boolean) {
         AppConfig.cachePaceManualEnabled = enabled
         state = state.copy(paceManualEnabled = enabled)
+        // 手动/默认节奏切换后，已按旧有效区间开始的等待立即结束，下一轮按新设置取间隔。
+        ReadingPaceController.wakeIntervalWaiters()
     }
 
     fun setPaceMinIntervalDraft(value: Int) {

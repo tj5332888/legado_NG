@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `e54dfbf14` | 对照 Legado_Max `35d74183f` 排查 REPLACE 级联删除发现：MCP `bookshelf_book_upsert` 对已存在书籍直接 `bookDao.insert`（`REPLACE` 先删 `books` 旧行 → `chapters` 外键 `ON DELETE CASCADE` 把整本书目录章节删光且不补回）并用 Gson 缺省值覆盖未传字段；`replaced_book_url` 分支没删旧行导致同名重复书；书架按 URL 添加同名书也有同类重复/非事务问题。新增 `BookDao.upsert`（`@Upsert` 原地更新不触发级联）、`mergeBookInput` 部分字段合并与事务保护。新增 Room 测试 2 条，相关共 55 条通过 |
 | `b56df6a48` | 参考 LegadoTeam `#1467` 修正朗读高亮行定位与跨页字符位置：图片行 `text` 为空而 `stringBuilder` 追加了 `" "` 占位符（独立成段还有换行），原 `upPageAloudSpan` 按 `text.length+换行` 手算行起点导致图片多的章节朗读高亮逐段错位，`calcTextLinePosition` 跨页基准同样累积偏移；改用行实际 `pagePosition` 区间匹配并统一跨页连续基准。相关排版/高亮回归 105 条全过 |
 | `7be5734f6` | 参考 LegadoTeam `#1473` 修复目录总章数不变但正文链接整批更换（镜像换链/防盗链 URL 刷新）时 `lastCheckCount` 恒 0 不提示更新：新增纯函数 `computeTocLastCheckCount` 对比新旧正文 URL 集合统计新链接数（排除卷名、保留已有未读计数、首次入库不误报），差异大于 0 时刷新 `latestChapterTime`。新增测试 |
 | `956bc8348` | 参考 LegadoTeam `#1509` 并深挖修复书源代理配置：header 中 `Proxy` 大小写/空格不识别且原样当 HTTP 头发出；`getProxyClient` 对无 scheme 代理串 `ms.first()` 抛 `NoSuchElementException` 崩请求、认证正则把标准 `user:pass@host:port` 解析错。改为 `parseProxyConfig` 支持无 scheme/大小写/标准与旧版两种认证/IPv6，非法输入回退默认网络不崩，`extractProxyOption` 忽略大小写剥离 `proxy` 头。新增测试 |
@@ -102,6 +103,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010104`，versionCode `28169`，
-  文件名 `legado-ng-feature-release-3.27.010104-vc28169.apk`，
-  APK SHA-256 `B36F97DA7E549A566C28D9CD363322538F94D9D52D4B0A4560025BE8EBFFCED8`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010104`，versionCode `28171`，
+  文件名 `legado-ng-feature-release-3.27.010104-vc28171.apk`，
+  APK SHA-256 `77D59E9906ABB17191017463ADFC249BC702EFD98229B6F6874CD23CD70E4416`。

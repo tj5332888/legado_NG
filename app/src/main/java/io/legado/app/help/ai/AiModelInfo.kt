@@ -197,9 +197,37 @@ internal fun JsonObject.catalogStrings(key: String): List<String>? {
     return values.map { item -> item.catalogString() ?: return null }
 }
 
-internal fun JsonObject.positiveInt(key: String): Int? =
-    get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
-        ?.asString?.toIntOrNull()?.takeIf { it > 0 }
+internal fun JsonObject.positiveInt(key: String): Int? = get(key).toPositiveIntOrNull()
+
+/**
+ * 宽容解析正整数元数据（如 context_window / max_tokens）：
+ * - 兼容纯数字、数字字符串 "64000"、科学计数法 1.28e5、浮点整数写法 128000.0；
+ * - 兼容网关把 context_window 返回成 {"default": 128000, "supported": [...]} 的对象结构（取 default）；
+ * - 非正数、超 Int 范围、不可解析内容一律返回 null，绝不让单个异常字段拖垮整个模型列表解析。
+ */
+private fun com.google.gson.JsonElement?.toPositiveIntOrNull(): Int? {
+    val element = this ?: return null
+    if (element.isJsonObject) {
+        val defaultValue = element.asJsonObject.get("default")
+        if (defaultValue != null && defaultValue.isJsonPrimitive) {
+            return defaultValue.toPositiveIntOrNull()
+        }
+        return null
+    }
+    if (!element.isJsonPrimitive) return null
+    val primitive = element.asJsonPrimitive
+    if (!primitive.isNumber && !primitive.isString) return null
+    return runCatching {
+        val value = java.math.BigDecimal(primitive.asString.trim())
+        if (value <= java.math.BigDecimal.ZERO ||
+            value > java.math.BigDecimal(Int.MAX_VALUE.toString())
+        ) {
+            null
+        } else {
+            value.toInt()
+        }
+    }.getOrNull()
+}
 
 internal fun <T> T?.catalogValue(): AiModelValue<T>? = this?.let { AiModelValue(it) }
 

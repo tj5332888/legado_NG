@@ -24,29 +24,35 @@ fun Context.getSharedPreferences(
     dir: String,
     fileName: String
 ): SharedPreferences? {
-    try {
-        // 获取 ContextWrapper对象中的mBase变量。该变量保存了 ContextImpl 对象
-        val fieldMBase = ContextWrapper::class.java.getDeclaredField("mBase")
-        fieldMBase.isAccessible = true
-        // 获取 mBase变量
-        val objMBase = fieldMBase.get(this)
-        // 获取 ContextImpl。mPreferencesDir变量，该变量保存了数据文件的保存路径
+    return try {
+        var base: Context = this
+        while (base is ContextWrapper && base.baseContext !== base) {
+            base = base.baseContext
+        }
+        val contextImpl = if (base.javaClass.simpleName == "ContextImpl" || base is ContextWrapper) base else this
+        val objMBase = if (contextImpl is ContextWrapper) {
+            val fieldMBase = ContextWrapper::class.java.getDeclaredField("mBase")
+            fieldMBase.isAccessible = true
+            fieldMBase.get(contextImpl)
+        } else {
+            contextImpl
+        } ?: return null
+
         val fieldMPreferencesDir = objMBase.javaClass.getDeclaredField("mPreferencesDir")
         fieldMPreferencesDir.isAccessible = true
-        // 创建自定义路径
-        val file = File(dir)
-        // 修改mPreferencesDir变量的值
-        fieldMPreferencesDir.set(objMBase, file)
-        // 返回修改路径以后的 SharedPreferences :%FILE_PATH%/%fileName%.xml
-        return getSharedPreferences(fileName, Activity.MODE_PRIVATE)
-    } catch (e: NoSuchFieldException) {
+        val originalDir = fieldMPreferencesDir.get(objMBase)
+        try {
+            fieldMPreferencesDir.set(objMBase, File(dir))
+            getSharedPreferences(fileName, Activity.MODE_PRIVATE)
+        } finally {
+            // mPreferencesDir 是 ContextImpl 实例级目录，必须还原，避免后续其他
+            // 偏好文件读取/写入都落到自定义目录（读到空配置或写错位置）。
+            fieldMPreferencesDir.set(objMBase, originalDir)
+        }
+    } catch (e: Exception) {
         e.printOnDebug()
-    } catch (e: IllegalArgumentException) {
-        e.printOnDebug()
-    } catch (e: IllegalAccessException) {
-        e.printOnDebug()
+        null
     }
-    return null
 }
 
 fun SharedPreferences.getString(key: String): String? {

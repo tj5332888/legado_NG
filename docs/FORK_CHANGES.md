@@ -33,11 +33,20 @@
 | `bd44df49f` | 等待区分夜间静默与间隔；关闭静默只放行静默等待，关闭长休息/保存手动间隔只放行间隔等待 |
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
+| `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
 
 对应测试：`CacheBookQueueTest` 28、`ReadingPaceControllerTest` 15、`WebDavBackupRetentionTest` 4、
 `BookshelfCacheViewModelTest` 2、`CacheBookRequestSerializationTest` 2、`BookshelfManageSortTest` 7、
 `BookshelfTypographyTest` 2、`ExploreCategoryCacheTest` 4；合并后 64 条核心回归全部通过。
 上游 `c3d1d879d..18f1160bb` 改动涉及的 33 个测试类也已定向跑过。
+
+## 外部版本调研与移植
+
+2026-12-31 全网调研结论见工作区 `legado全网版本调研-2026-12-31.md`：`LegadoTeam/legado` 的维护活跃度与小修复密度最高，
+`HapeLee/legado-with-MD3` 偏 UI 重写只宜取后端修复，`Suml-1/Legado_Max` 的详情 HTML 模板与 `Autsunset/legado-vox`
+的多人听书归因可作为后续候选；`CCSSNE/legadoC` 只有发布快照、`Jingshiro/legado` 已停更数月，不整包合并。
+首个已移植项为 `be8ebe6f5`（GitHub 更新限流/访问拒绝诊断），新增 `GitHubUpdateRateLimitTest` 4 条，
+原有 `AppUpdateReleaseTest` 12 条继续通过。
 
 ## 发布签名与稳定包
 

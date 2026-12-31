@@ -67,7 +67,7 @@ class DictRuleEditDialog() : BaseComposeDialogFragment() {
             return@registerForActivityResult
         }
         view.requestFocus()
-        result.data?.getStringExtra("text")?.let(view::setText)
+        io.legado.app.ui.code.CodeEditTextTransport.readFromData(result.data)?.let(view::setText)
         result.data?.getIntExtra("cursorPosition", -1)
             ?.takeIf { it in 0..view.text.length }
             ?.let(view::setSelection)
@@ -133,7 +133,7 @@ class DictRuleEditDialog() : BaseComposeDialogFragment() {
         }
         textEditLauncher.launch(
             Intent(requireActivity(), CodeEditActivity::class.java).apply {
-                putExtra("text", view.text.toString())
+                io.legado.app.ui.code.CodeEditTextTransport.putText(this, view.text.toString())
                 putExtra("title", view.tag?.toString().orEmpty())
                 putExtra("cursorPosition", view.selectionStart)
             }

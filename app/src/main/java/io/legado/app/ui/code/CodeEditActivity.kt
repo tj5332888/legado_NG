@@ -430,7 +430,7 @@ class CodeEditActivity :
             setResult(
                 RESULT_OK,
                 Intent().apply {
-                    text?.let { putExtra("text", it) }
+                    text?.let { CodeEditTextTransport.putText(this, it) }
                     if (isSourceFieldSession) putExtra(EXTRA_TEXT_SESSION_ID, sessionId)
                     putExtra("cursorPosition", cursorPosition)
                     putExtra(EXTRA_RESULT_TEXT_CHANGED, textChanged)

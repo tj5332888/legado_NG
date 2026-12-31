@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
 
 internal fun paragraphCommentIconEditorIntent(context: Context, config: ParagraphCommentIconConfig): Intent =
     Intent(context, CodeEditActivity::class.java).apply {
-        putExtra("text", config.template())
+        io.legado.app.ui.code.CodeEditTextTransport.putText(this, config.template())
         putExtra("title", context.getString(R.string.paragraph_icon_edit))
         putExtra("languageName", "text.html.basic")
         putExtra("returnUnchangedText", true)
@@ -146,7 +146,7 @@ internal fun ReadParagraphCommentIconSettings(onBack: () -> Unit) {
         val target = editingId
         val name = editingName
         editingId = null
-        if (result.resultCode == Activity.RESULT_OK) result.data?.getStringExtra("text")?.let { text ->
+        if (result.resultCode == Activity.RESULT_OK) io.legado.app.ui.code.CodeEditTextTransport.readFromData(result.data)?.let { text ->
             startImport({ text to name }, target)
         }
     }

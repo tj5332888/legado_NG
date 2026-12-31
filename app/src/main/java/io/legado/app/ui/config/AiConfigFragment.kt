@@ -305,7 +305,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-        result.data?.getStringExtra("text")?.let { content ->
+        io.legado.app.ui.code.CodeEditTextTransport.readFromData(result.data)?.let { content ->
             importSkillFromText(content, source = SkillCreationSource.ADD)
         }
     }
@@ -2402,7 +2402,7 @@ class AiConfigFragment : BaseFragment(R.layout.fragment_ai_config), ConfigBackHa
         val template = getString(R.string.ai_skill_content_template)
         addSkillEditorLauncher.launch(
             Intent(requireContext(), CodeEditActivity::class.java).apply {
-                putExtra("text", template)
+                io.legado.app.ui.code.CodeEditTextTransport.putText(this, template)
                 putExtra("title", getString(R.string.ai_skill_add))
                 putExtra("languageName", "text.html.markdown")
                 putExtra("cursorPosition", template.indexOf("my-skill").coerceAtLeast(0))

@@ -89,7 +89,7 @@ class CodeEditViewModel(application: Application) : BaseViewModel(application) {
                 writable = false
                 initialText = cacheText
             } else {
-                initialText = intent.getStringExtra("text") ?: throw Exception("未获取到待编辑文本")
+                initialText = CodeEditTextTransport.readText(intent) ?: throw Exception("未获取到待编辑文本")
             }
             if (isHtmlStr(initialText)) {
                 languageName = "text.html.basic"

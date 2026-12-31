@@ -47,6 +47,8 @@ class RhinoContext(factory: ContextFactory) : Context(factory) {
     override fun initStandardObjects(scope: TopLevel?, sealedScope: Boolean): TopLevel {
         return super.initStandardObjects(scope, sealedScope).also {
             XMLLoaderImpl().load(it, sealedScope)
+            // 提前完成 JSON 延迟初始化，避免多线程首次访问共享作用域时并发初始化竞态。
+            ScriptableObject.getProperty(it, "JSON")
         }
     }
 

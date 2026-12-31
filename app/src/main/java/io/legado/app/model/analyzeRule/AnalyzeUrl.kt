@@ -1,7 +1,6 @@
 package io.legado.app.model.analyzeRule
 
 import android.annotation.SuppressLint
-import android.util.Base64
 import androidx.annotation.Keep
 import androidx.media3.common.MediaItem
 import cn.hutool.core.codec.PercentCodec
@@ -41,6 +40,7 @@ import io.legado.app.help.source.getShareScope
 import io.legado.app.help.source.scriptCacheObject
 import io.legado.app.help.source.withBookSourceClassPolicy
 import io.legado.app.model.Debug
+import io.legado.app.utils.decodeDataUrl
 import io.legado.app.utils.EncoderUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.GSONStrict
@@ -278,6 +278,11 @@ class AnalyzeUrl(
             }
         }
         urlNoQuery = url
+        if (url.startsWith("data:", ignoreCase = true)) {
+            // data URI 的负载可能包含 '?'，不能按 HTTP query 截取或解析
+            urlNoQuery = url
+            return
+        }
         when (method) {
             RequestMethod.POST -> body?.let {
                 if (!it.isJson() && !it.isXml() && headerMap["Content-Type"].isNullOrEmpty()) {
@@ -659,16 +664,11 @@ class AnalyzeUrl(
     }
 
     private fun getByteArrayIfDataUri(): ByteArray? {
-        if (!urlNoQuery.startsWith("data:")) {
+        if (!url.startsWith("data:", ignoreCase = true)) {
             return null
         }
-        val dataUriFindResult = AppPattern.dataUriRegex.find(urlNoQuery)
-        if (dataUriFindResult != null) {
-            val dataUriBase64 = dataUriFindResult.groupValues[1]
-            val byteArray = Base64.decode(dataUriBase64, Base64.DEFAULT)
-            return byteArray
-        }
-        return null
+        return url.decodeDataUrl()
+            ?: throw IllegalArgumentException("无效的 data URI")
     }
 
     /**

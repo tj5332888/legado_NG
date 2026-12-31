@@ -17,7 +17,7 @@ object AppPattern {
     val useHtmlRegex = Regex("<usehtml>.*?</usehtml>", RegexOption.DOT_MATCHES_ALL) //.包含换行
 
     //dataURL图片类型
-    val dataUriRegex = Regex("^data:.*?;base64,(.*)")
+    val dataUriRegex = Regex("^data:.*?;base64,([\\s\\S]*)", RegexOption.IGNORE_CASE)
     //提取标题中的段评
     val imgRegex = Regex("(.*)((?:data|https?):[\\s\\S]+)$")
     //匹配章节信息中的字数

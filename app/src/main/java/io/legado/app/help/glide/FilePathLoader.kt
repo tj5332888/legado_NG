@@ -20,7 +20,12 @@ class FilePathLoader : ModelLoader<String, File> {
     }
 
     override fun handles(model: String): Boolean {
-        return true
+        val s = model.trimStart()
+        return !s.startsWith("http://", ignoreCase = true) &&
+            !s.startsWith("https://", ignoreCase = true) &&
+            !s.startsWith("data:", ignoreCase = true) &&
+            !s.startsWith("content:", ignoreCase = true) &&
+            !s.startsWith("file://", ignoreCase = true)
     }
 
     class FilePathFetcher(private val filePath: String) : DataFetcher<File> {

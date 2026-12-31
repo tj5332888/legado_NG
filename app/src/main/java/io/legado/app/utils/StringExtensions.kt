@@ -40,10 +40,62 @@ fun String?.isAbsUrl() =
         it.startsWith("http://", true) || it.startsWith("https://", true)
     } ?: false
 
-fun String?.isDataUrl() =
-    this?.let {
-        dataUriRegex.matches(it)
-    } ?: false
+fun String?.isDataUrl(): Boolean =
+    this?.trimStart()?.startsWith("data:", ignoreCase = true) == true
+
+/**
+ * 解析 RFC 2397 data URL（支持大小写 data:、base64 内换行/空白、非 base64 百分号编码）。
+ * 非 data URL、缺少逗号分隔符或 base64 非法时返回 null，绝不返回截断的半截字节。
+ */
+fun String?.decodeDataUrl(): ByteArray? {
+    val s = this?.trim() ?: return null
+    if (!s.startsWith("data:", ignoreCase = true)) return null
+    val comma = s.indexOf(',')
+    if (comma <= 5) return null
+    val header = s.substring(5, comma)
+    val payload = s.substring(comma + 1)
+    return runCatching {
+        if (header.split(';').any { it.trim().equals("base64", ignoreCase = true) }) {
+            val clean = payload.filterNot { it.isWhitespace() }
+            if (clean.isEmpty()) {
+                ByteArray(0)
+            } else {
+                // android.util.Base64.DEFAULT 会静默跳过非法字符，先校验字符集避免脏数据解出半截字节
+                require(BASE64_PAYLOAD_CHARS.matches(clean)) { "非法 base64 字符" }
+                android.util.Base64.decode(clean, android.util.Base64.DEFAULT)
+            }
+        } else {
+            decodePercentPayload(payload)
+        }
+    }.getOrNull()
+}
+
+private val BASE64_PAYLOAD_CHARS = Regex("^[A-Za-z0-9+/]*={0,2}$")
+
+private fun decodePercentPayload(payload: String): ByteArray {
+    val out = java.io.ByteArrayOutputStream(payload.length)
+    var i = 0
+    while (i < payload.length) {
+        val c = payload[i]
+        if (c == '%' && i + 2 < payload.length) {
+            val hi = payload[i + 1].digitToIntOrNull(16)
+            val lo = payload[i + 2].digitToIntOrNull(16)
+            if (hi != null && lo != null) {
+                out.write((hi shl 4) or lo)
+                i += 3
+                continue
+            }
+        }
+        val codePoint = payload.codePointAt(i)
+        if (codePoint < 0x80) {
+            out.write(codePoint)
+        } else {
+            out.write(String(Character.toChars(codePoint)).toByteArray(Charsets.UTF_8))
+        }
+        i += Character.charCount(codePoint)
+    }
+    return out.toByteArray()
+}
 
 fun String?.isJson(): Boolean =
     this?.run {

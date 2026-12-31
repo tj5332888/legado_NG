@@ -26,17 +26,22 @@ class LegadoDataUrlLoader : ModelLoader<String, InputStream> {
         height: Int,
         options: Options
     ): ModelLoader.LoadData<InputStream>? {
-        if (options.get(OkHttpModelLoader.mangaOption) == false) {
-            return null
-        }
-        return ModelLoader.LoadData(ObjectKey(model), LegadoDataUrlFetcher(model, options.get(OkHttpModelLoader.mangaBookOption)))
+        val manga = options.get(OkHttpModelLoader.mangaOption) == true
+        return ModelLoader.LoadData(
+            ObjectKey(model),
+            LegadoDataUrlFetcher(model, options.get(OkHttpModelLoader.mangaBookOption), manga)
+        )
     }
 
     override fun handles(model: String): Boolean {
-        return model.startsWith("data:")
+        return model.trimStart().startsWith("data:", ignoreCase = true)
     }
 
-    class LegadoDataUrlFetcher(private val model: String, private val book: Book? = null) : DataFetcher<InputStream> {
+    class LegadoDataUrlFetcher(
+        private val model: String,
+        private val book: Book? = null,
+        private val manga: Boolean = true,
+    ) : DataFetcher<InputStream> {
 
         private val coroutineContext = Job()
 
@@ -45,14 +50,19 @@ class LegadoDataUrlLoader : ModelLoader<String, InputStream> {
             callback: DataFetcher.DataCallback<in InputStream>
         ) {
             try {
-                val source = if (book == null) ReadManga.bookSource else SourceHelp.getSource(book.origin)
+                val source = if (book == null) {
+                    if (manga) ReadManga.bookSource else null
+                } else {
+                    SourceHelp.getSource(book.origin)
+                }
+                val trimmedModel = model.trim()
                 val bytes = AnalyzeUrl(
-                    model, source = source,
+                    trimmedModel, source = source,
                     coroutineContext = coroutineContext
                 ).getByteArray()
                 val decoded = runScriptWithContext(coroutineContext) {
                     ImageUtils.decode(
-                        model, bytes, isCover = false, source, book ?: ReadManga.book
+                        trimmedModel, bytes, isCover = !manga, source, book ?: (if (manga) ReadManga.book else null)
                     )?.inputStream()
                 }
                 if (decoded == null) {

@@ -50,7 +50,7 @@ class OkHttpStreamFetcher(
     private var call: Call? = null
 
     companion object {
-        private val failUrl = hashSetOf<String>()
+        private val failUrl: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     }
 
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
@@ -74,7 +74,27 @@ class OkHttpStreamFetcher(
             coroutineContext = coroutineContext
         ).getGlideUrl()
 
-        val requestBuilder = Request.Builder().url(analyzedUrl.toStringUrl())
+        val resolvedUrl = analyzedUrl.toStringUrl().trim()
+        if (resolvedUrl.startsWith("data:", ignoreCase = true)) {
+            Coroutine.async(coroutineScope, executeContext = IO) {
+                try {
+                    val dataBytes = AnalyzeUrl(resolvedUrl, source = source).getByteArray()
+                    val decodedStream = runScriptWithContext(coroutineContext) {
+                        ImageUtils.decode(
+                            resolvedUrl, dataBytes, isCover = !manga, source,
+                            options.get(OkHttpModelLoader.mangaBookOption) ?: if (manga) ReadManga.book else null
+                        )?.inputStream()
+                    }
+                    onStreamReady(decodedStream)
+                } catch (e: Exception) {
+                    if (!manga) failUrl.add(url.toStringUrl())
+                    callback?.onLoadFailed(e)
+                }
+            }
+            return
+        }
+
+        val requestBuilder = Request.Builder().url(resolvedUrl)
         requestBuilder.addHeaders(analyzedUrl.headers)
         val request: Request = requestBuilder.build()
         this.callback = callback

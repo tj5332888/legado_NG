@@ -361,15 +361,16 @@ class AnalyzeByJSoup(doc: Any) {
                     if (end >= len) end = len - 1 // 右端越界，设置为最大索引
                     else if (end < 0) end = 0 // 左端越界，设置为最小索引
 
-                    if (start == end || stepX >= len) { //两端相同，区间里只有一个数。或间隔过大，区间实际上仅有首位
+                    if (start == end) { //两端相同，区间里只有一个数
 
                         indexSet.add(start)
                         continue
 
                     }
 
-                    val step =
-                        if (stepX > 0) stepX else if (-stepX < len) stepX + len else 1 //最小正数间隔为1
+                    // step 是跨步距离不是索引位置，不能拿负步长去 + len（如 -2 被变成 len-2 的大正步长）。
+                    // 下方已按 start/end 大小用 .. 或 downTo 决定方向，step 传入绝对正步长（0 视为 1）即可。
+                    val step = kotlin.math.abs(stepX).takeIf { it > 0 } ?: 1
 
                     //将区间展开到集合中,允许列表反向。
                     indexSet.addAll(if (end > start) start..end step step else start downTo end step step)
@@ -418,6 +419,11 @@ class AnalyzeByJSoup(doc: Any) {
             val curList = mutableListOf<Int?>() //当前数字区间
             var l = "" //暂存数字字符串
 
+            if (rus.isEmpty()) {
+                split = ' '
+                beforeRule = ""
+                return
+            }
             val head = rus.last() == ']' //是否为常规索引写法
 
             if (head) { //常规索引写法[index...]
@@ -434,7 +440,7 @@ class AnalyzeByJSoup(doc: Any) {
                     else {
 
                         curInt =
-                            if (l.isEmpty()) null else if (curMinus) -l.toInt() else l.toInt() //当前数字
+                            if (l.isEmpty()) null else l.toIntOrNull()?.let { if (curMinus) -it else it } //当前数字
 
                         when (rl) {
 
@@ -495,7 +501,8 @@ class AnalyzeByJSoup(doc: Any) {
 
                     if (rl == '!' || rl == '.' || rl == ':') { //分隔符或起始符
 
-                        indexDefault.add(if (curMinus) -l.toInt() else l.toInt()) // 当前数字追加到列表
+                        val parsedNum = l.toIntOrNull() ?: break // 空段或非数字（如 "0::2"）安全跳出走默认规则
+                        indexDefault.add(if (curMinus) -parsedNum else parsedNum) // 当前数字追加到列表
 
                         if (rl != ':') { //rl == '!'  || rl == '.'
                             split = rl

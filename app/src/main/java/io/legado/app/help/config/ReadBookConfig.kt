@@ -1226,9 +1226,11 @@ object ReadBookConfig {
         private var initColorInt = false
 
         private fun initColorInt() {
-            textColorIntEInk = textColorEInk.toColorInt()
-            textColorIntNight = textColorNight.toColorInt()
-            textColorInt = textColor.toColorInt()
+            // 导入的配置/备份可能带非法颜色串（AndroidX toColorInt 内部是 Color.parseColor），
+            // 未捕获会在每次正文绘制时抛 IllegalArgumentException 直接崩阅读器；回落到原默认色。
+            textColorIntEInk = runCatching { textColorEInk.toColorInt() }.getOrDefault(0xFF000000.toInt())
+            textColorIntNight = runCatching { textColorNight.toColorInt() }.getOrDefault(0xFFADADAD.toInt())
+            textColorInt = runCatching { textColor.toColorInt() }.getOrDefault(0xFF3E3D3B.toInt())
             initColorInt = true
         }
 
@@ -1245,9 +1247,9 @@ object ReadBookConfig {
         private var initAccentColorInt = false
 
         private fun initAccentColorInt() {
-            textAccentColorIntEInk = textAccentColorEInk.toColorInt()
-            textAccentColorIntNight = textAccentColorNight.toColorInt()
-            textAccentColorInt = textAccentColor.toColorInt()
+            textAccentColorIntEInk = runCatching { textAccentColorEInk.toColorInt() }.getOrDefault(0xFF000000.toInt())
+            textAccentColorIntNight = runCatching { textAccentColorNight.toColorInt() }.getOrDefault(0xFFFE4D55.toInt())
+            textAccentColorInt = runCatching { textAccentColor.toColorInt() }.getOrDefault(0xFFE53935.toInt())
             initAccentColorInt = true
         }
 

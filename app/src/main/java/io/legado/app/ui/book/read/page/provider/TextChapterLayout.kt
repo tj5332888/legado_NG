@@ -542,7 +542,7 @@ class TextChapterLayout(
                     val matcher = AppPattern.imgPattern.matcher(text)
                     while (matcher.find()) {
                         currentCoroutineContext().ensureActive()
-                        val imgSrc = matcher.group(1)!!
+                        val imgSrc = matcher.group(1) ?: continue
                         var style: String? = null
                         var click: String? = null
                         val paragraphIcon = paragraphIcon(imgSrc)

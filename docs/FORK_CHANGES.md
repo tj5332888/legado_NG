@@ -57,6 +57,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2026-12-31 最新稳定包（由 `b9428a4c1` 构建）：versionName `3.26.123119`，versionCode `28088`，
-  文件名 `legado-ng-feature-release-3.26.123119.apk`，
-  APK SHA-256 `C04F1F5AD052DFC803572F521D4401B4F30322E4856934F1F841B32CFAC8C5D7`。
+- 2026-12-31 最新稳定包（由 `59585a0de` 构建）：versionName `3.26.123119`，versionCode `28091`，
+  文件名 `legado-ng-feature-release-3.26.123119-vc28091.apk`，
+  APK SHA-256 `1A4992CB899CF7CBE400F2FBB74D5F0698FAD6DED9ED2FC591A52FE1292B3B44`。

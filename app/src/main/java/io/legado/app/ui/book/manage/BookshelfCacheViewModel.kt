@@ -244,9 +244,6 @@ internal class BookshelfCacheViewModel(application: Application) : BaseViewModel
 
     /** 与旧「清理缓存」入口完全等价: 书缓存 + cacheDir + 无关联角色卡。 */
     fun clearAll() {
-        // 清缓存前先停掉正在跑的后台任务，避免刚删完文件又被在途请求写回或继续向书源发请求。
-        CacheBook.close()
-        syncDownloadState()
         execute {
             BookCacheManager.clearAll()
             FileUtils.delete(context.cacheDir.absolutePath)
@@ -307,9 +304,6 @@ internal class BookshelfCacheViewModel(application: Application) : BaseViewModel
     }
 
     fun clearBook(bookUrl: String) {
-        // 单本清理同样要先取消这本书的任务；其余书继续排队。
-        CacheBook.cancel(bookUrl)
-        syncDownloadState()
         execute {
             appDb.bookDao.getBook(bookUrl)?.let(BookCacheManager::clear)
         }.onSuccess {

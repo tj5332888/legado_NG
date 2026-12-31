@@ -79,6 +79,7 @@ import io.legado.app.help.webView.WebJsExtensions.Companion.nameBasic
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
+import io.legado.app.help.http.decompressForText
 import io.legado.app.help.http.newCallResponse
 import io.legado.app.help.webView.PooledWebView
 import io.legado.app.help.webView.WebJsExtensions.Companion.JS_INJECTION
@@ -643,7 +644,7 @@ class ReadRssActivity : VMBaseActivity<NgActionMenuHostBinding, ReadRssViewModel
                 val mimeType = contentType?.toString()?.substringBefore(";") ?: "text/html"
                 val charset = contentType?.charset() ?: Charsets.UTF_8
                 val charsetSre = charset.name()
-                val bodyText = body.text().let { originalText ->
+                val bodyText = res.decompressForText().body.text().let { originalText ->
                     val headIndex = originalText.indexOf("<head", ignoreCase = true)
                     if (headIndex >= 0) {
                         val closingHeadIndex = originalText.indexOf('>', startIndex = headIndex)

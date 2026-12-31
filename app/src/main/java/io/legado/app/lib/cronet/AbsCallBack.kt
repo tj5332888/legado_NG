@@ -318,7 +318,7 @@ abstract class AbsCallBack(
                 responseInfo.allHeaders["Content-Length"]?.lastOrNull()
             } else null
             val contentType = responseInfo.allHeaders["content-type"]?.lastOrNull()
-                ?: "text/plain; charset=\"utf-8\""
+                ?: "text/plain"
 
             val responseBody = bodySource?.let {
                 createResponseBody(

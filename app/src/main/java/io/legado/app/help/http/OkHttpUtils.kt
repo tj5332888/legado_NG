@@ -16,12 +16,17 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.internal.http.RealResponseBody
 import okio.buffer
 import okio.source
 import java.io.File
 import java.io.IOException
 import java.nio.charset.Charset
+import java.util.Locale
+import java.util.zip.GZIPInputStream
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -92,6 +97,34 @@ fun ResponseBody.text(encode: String? = null): String {
     //根据内容判断
     charsetName = EncodingDetect.getHtmlEncode(responseBytes)
     return String(responseBytes, Charset.forName(charsetName))
+}
+
+/**
+ * 当请求显式携带 Accept-Encoding（透明解压已被关闭）而响应仍为 gzip/deflate 时解压文本正文，
+ * 避免订阅网页把压缩字节按字符解码。分段、HEAD、204/206/304 与多段编码不处理，防止重复解压。
+ */
+internal fun Response.decompressForText(): Response {
+    if (request.header("Accept-Encoding") == null ||
+        request.method == "HEAD" ||
+        request.header("Range") != null ||
+        code == 204 || code == 206 || code == 304 ||
+        header("Content-Range") != null
+    ) {
+        return this
+    }
+    val encodings = headers("Content-Encoding").map { it.trim().lowercase(Locale.ROOT) }
+    if (encodings.size != 1) return this
+    val rawBody = body ?: return this
+    val source = when (encodings.first()) {
+        "gzip", "x-gzip" -> GZIPInputStream(rawBody.byteStream()).source().buffer()
+        "deflate" -> InflaterInputStream(rawBody.byteStream(), Inflater(true)).source().buffer()
+        else -> return this
+    }
+    return newBuilder()
+        .removeHeader("Content-Encoding")
+        .removeHeader("Content-Length")
+        .body(source.asResponseBody(rawBody.contentType(), -1))
+        .build()
 }
 
 fun ResponseBody.decompressed(): ResponseBody {

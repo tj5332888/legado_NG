@@ -40,7 +40,7 @@ class ImportTxtTocRuleDialog() : BaseRuleImportDialog<TxtTocRule>() {
 
     override fun itemState(item: TxtTocRule, localItem: TxtTocRule?): RuleImportState = when {
         localItem == null -> RuleImportState.NEW
-        item != localItem -> RuleImportState.UPDATE
+        !item.hasSameImportContent(localItem) -> RuleImportState.UPDATE
         else -> RuleImportState.EXISTING
     }
 

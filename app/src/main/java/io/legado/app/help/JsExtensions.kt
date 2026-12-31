@@ -1058,19 +1058,9 @@ interface JsExtensions : JsEncodeUtils {
         bookSourceFileRoot()?.let { root ->
             BookSourceFileAccessPolicy.requireContainedTree(root, folder)
         }
-        val contents = StringBuilder()
-        folder.listFiles().let {
-            if (it != null) {
-                for (f in it) {
-                    val charsetName = EncodingDetect.getEncode(f)
-                    contents.append(String(f.readBytes(), charset(charsetName)))
-                        .append("\n")
-                }
-                contents.deleteCharAt(contents.length - 1)
-            }
-        }
+        val result = readFolderTextContents(folder)
         FileUtils.delete(folder.absolutePath)
-        return contents.toString()
+        return result
     }
 
     /**
@@ -1462,3 +1452,19 @@ private fun Map<String, String>.networkLogBody(body: String): String? {
     val type = entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value
     return body.takeUnless { isBinaryLogMediaType(type) || it.looksBinaryForLog() }
 }
+
+/**
+ * 读取目录下所有普通文本文件（按文件名排序保证顺序确定、跳过子目录、自动识别编码），
+ * 用换行符连接。空目录或不存在的路径返回空串，不再因 deleteCharAt(-1) 抛越界异常。
+ */
+internal fun readFolderTextContents(folder: File): String {
+    val files = folder.listFiles() ?: return ""
+    return files
+        .filter { it.isFile }
+        .sortedBy { it.name }
+        .joinToString("\n") { f ->
+            val charsetName = EncodingDetect.getEncode(f)
+            String(f.readBytes(), charset(charsetName))
+        }
+}
+

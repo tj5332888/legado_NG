@@ -782,24 +782,59 @@ object BookshelfMcpTools {
         )
     }
 
+    /**
+     * 将部分字段 JSON 合并到现有书籍（或全新书籍）上。原先 Gson 直接把缺省字段落成 0/null，
+     * 再整行 REPLACE 会把调用方没传的阅读进度、分组、自定义字段全部清空。
+     */
+    internal fun mergeBookInput(input: JsonObject, existing: Book?): Book {
+        val base = if (existing != null) {
+            val tree = GSON.toJsonTree(existing).asJsonObject
+            GSON.fromJson(tree, JsonObject::class.java)
+        } else {
+            GSON.toJsonTree(Book()).asJsonObject
+        }
+        for ((key, value) in input.entrySet()) {
+            base.add(key, value)
+        }
+        return GSON.fromJson(base, Book::class.java)
+    }
+
     private fun upsertBook(arguments: JsonObject): Map<String, Any?> {
-        val input = arguments.get("book")?.takeIf { it.isJsonObject }
+        val inputObj = arguments.get("book")?.takeIf { it.isJsonObject }?.asJsonObject
             ?: throw IllegalArgumentException("book is required")
-        val book = runCatching { GSON.fromJson(input, Book::class.java) }.getOrNull()
+        val probe = runCatching { GSON.fromJson(inputObj, Book::class.java) }.getOrNull()
             ?: throw IllegalArgumentException("book cannot be parsed")
+        val existing = appDb.bookDao.getBook(probe.bookUrl)
+            ?: appDb.bookDao.getBook(probe.name, probe.author)
+        val book = mergeBookInput(inputObj, existing)
         if (book.bookUrl.isBlank()) throw IllegalArgumentException("book.book_url/bookUrl is required")
         if (book.name.isBlank()) throw IllegalArgumentException("book.name is required")
         if (book.author.isBlank()) throw IllegalArgumentException("book.author is required")
-        val existing = appDb.bookDao.getBook(book.bookUrl)
-            ?: appDb.bookDao.getBook(book.name, book.author)
-        appDb.bookDao.insert(book)
+        val replacedBookUrl = existing?.bookUrl?.takeIf { it != book.bookUrl }
+
+        appDb.runInTransaction {
+            if (existing != null && replacedBookUrl != null) {
+                // 同名作者换了新 bookUrl：先备份旧章节，删掉旧行后在新 bookUrl 下重建目录，避免新旧两本书并存
+                val oldChapters = appDb.bookChapterDao.getChapterList(existing.bookUrl)
+                    .map { it.copy(bookUrl = book.bookUrl) }
+                appDb.bookDao.delete(existing)
+                appDb.bookChapterDao.delByBook(book.bookUrl)
+                appDb.bookDao.upsert(book)
+                if (oldChapters.isNotEmpty()) {
+                    appDb.bookChapterDao.insert(*oldChapters.toTypedArray())
+                }
+            } else {
+                // 原地 @Upsert：不删 books 行，绝不触发 BookChapter 的 ON DELETE CASCADE 清空目录
+                appDb.bookDao.upsert(book)
+            }
+        }
         return toolResult(
             ok = true,
             upstreamEndpoint = "native://bookshelf/bookUpsert",
             normalizedData = mapOf(
                 "book" to appDb.bookDao.getBook(book.bookUrl)?.toMcpDetail(),
                 "created" to (existing == null),
-                "replaced_book_url" to existing?.bookUrl?.takeIf { it != book.bookUrl }
+                "replaced_book_url" to replacedBookUrl
             )
         )
     }

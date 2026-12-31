@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.TypeConverters
 import androidx.room.Update
+import androidx.room.Upsert
 import io.legado.app.constant.BookType
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
@@ -164,6 +165,10 @@ interface BookDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg book: Book)
+
+    /** 原地 UPSERT（ON CONFLICT DO UPDATE），不删除旧 books 行，避免触发 chapters ON DELETE CASCADE。 */
+    @Upsert
+    fun upsert(vararg book: Book)
 
     @Update
     fun update(vararg book: Book)

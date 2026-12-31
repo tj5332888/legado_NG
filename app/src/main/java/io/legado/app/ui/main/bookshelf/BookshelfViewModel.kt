@@ -98,8 +98,16 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
                     if (dbBook != null) {
                         val toc = WebBook.getChapterListAwait(bookSource, it).getOrThrow()
                         dbBook.migrateTo(it, toc)
-                        appDb.bookDao.insert(it)
-                        appDb.bookChapterDao.insert(*toc.toTypedArray())
+                        appDb.runInTransaction {
+                            if (dbBook.bookUrl != it.bookUrl) {
+                                // 同名作者但换了新源地址：删除旧书行避免书架出现两本同名重复条目
+                                appDb.bookDao.delete(dbBook)
+                            }
+                            // 原地 @Upsert，不触发 books REPLACE 导致的章节级联删除
+                            appDb.bookDao.upsert(it)
+                            appDb.bookChapterDao.delByBook(it.bookUrl)
+                            appDb.bookChapterDao.insert(*toc.toTypedArray())
+                        }
                     } else {
                         it.order = appDb.bookDao.minOrder - 1
                         it.save()

@@ -56,7 +56,7 @@ class ReadingPaceControllerTest {
 
     /** 控制器是常驻 object，四个 per-source 表跨用例必须清空，否则计数/上次时间串味。 */
     private fun resetControllerState() {
-        listOf("sourceGates", "lastFinishTime", "chapterCounter", "lastContentLength", "waitingBySource")
+        listOf("sourceGates", "lastFinishTime", "chapterCounter", "lastContentLength", "waitingBySource", "waiters")
             .forEach { ctrlField<MutableMap<String, *>>(it).clear() }
     }
 
@@ -179,6 +179,27 @@ class ReadingPaceControllerTest {
 
         withTimeout(1500) { waiter.cancelAndJoin() }
 
+        assertNull(ReadingPaceController.statusText)
+    }
+
+    @Test
+    fun wakeWaitersReleasesActiveSleepImmediately() = runBlocking {
+        AppConfig.cachePaceManualEnabled = true
+        AppConfig.readingPaceMinInterval = 5000
+        AppConfig.readingPaceMaxInterval = 5000
+        ctrlField<MutableMap<String, Long>>("lastFinishTime")["status-wake"] =
+            System.currentTimeMillis()
+        val waiter = async(Dispatchers.Default) {
+            ReadingPaceController.withPacedTurn("status-wake") { 7 }
+        }
+        withTimeout(1500) {
+            while (ReadingPaceController.statusText == null) delay(5)
+        }
+
+        ReadingPaceController.wakeWaiters()
+
+        // 原定还要等约 5 秒，关闭节奏后应在很短时间内放行并清掉等待提示。
+        withTimeout(1000) { assertEquals(7, waiter.await()) }
         assertNull(ReadingPaceController.statusText)
     }
 

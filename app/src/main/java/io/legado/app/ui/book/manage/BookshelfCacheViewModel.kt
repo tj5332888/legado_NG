@@ -13,6 +13,7 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.cache.ReadingPaceController
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.PACE_INTERVAL_DEFAULT_MAX
 import io.legado.app.help.config.PACE_INTERVAL_DEFAULT_MIN
@@ -200,6 +201,10 @@ internal class BookshelfCacheViewModel(application: Application) : BaseViewModel
     fun setPaceEnabled(enabled: Boolean) {
         AppConfig.readingPaceEnabled = enabled
         state = state.copy(paceEnabled = enabled)
+        if (!enabled) {
+            // 已进入长间隔/长休息/夜间静默的请求立即放行，而不是继续睡到原定时间。
+            ReadingPaceController.wakeWaiters()
+        }
     }
 
     /** 开关缓存间隔的手动设置；关闭时回到内置默认节奏。 */

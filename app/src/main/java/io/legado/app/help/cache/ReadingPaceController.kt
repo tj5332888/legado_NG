@@ -3,12 +3,14 @@ package io.legado.app.help.cache
 import io.legado.app.R
 import io.legado.app.exception.ConcurrentException
 import io.legado.app.help.config.AppConfig
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import splitties.init.appCtx
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
@@ -63,6 +65,10 @@ object ReadingPaceController {
 
     /** 正在等待的书源及其剩余等待毫秒；不同书源可并行等待，不能共用一个可被彼此清空的文案。 */
     private val waitingBySource = ConcurrentHashMap<String, Long>()
+
+    /** 每个在途等待对应一个可被外部提前完成的信号，用于关闭节奏时立即放行。 */
+    private val waiters = ConcurrentHashMap<Long, CompletableDeferred<Unit>>()
+    private val waiterIds = AtomicLong()
 
     /** 通知栏用的一行状态，例如「节奏等待:3s」 */
     val statusText: String?
@@ -131,6 +137,14 @@ object ReadingPaceController {
         return waitTime + Random.nextLong(0L, jitter + 1L)
     }
 
+    /**
+     * 立即唤醒当前所有正在节奏等待的请求。
+     * 用户关闭节奏总开关时调用，避免已经进入长间隔/长休息/夜间静默的请求仍继续睡到原定时间。
+     */
+    fun wakeWaiters() {
+        waiters.values.forEach { it.complete(Unit) }
+    }
+
     private fun gateOf(sourceKey: String): Mutex {
         sourceGates[sourceKey]?.let { return it }
         val created = Mutex()
@@ -172,10 +186,15 @@ object ReadingPaceController {
     }
 
     private suspend fun sleep(sourceKey: String, millis: Long) {
+        val waiterId = waiterIds.incrementAndGet()
+        val wakeSignal = CompletableDeferred<Unit>()
+        waiters[waiterId] = wakeSignal
         waitingBySource[sourceKey] = millis
         try {
-            delay(millis)
+            // 到点自然结束；或者关闭节奏时由 wakeWaiters 立即完成信号提前放行。
+            withTimeoutOrNull(millis) { wakeSignal.await() }
         } finally {
+            waiters.remove(waiterId)
             waitingBySource.remove(sourceKey, millis)
         }
     }

@@ -13,6 +13,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.EventListener
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Protocol
 import okhttp3.Request
@@ -434,7 +435,7 @@ abstract class AbsCallBack(
                 .asResponseBody(contentType?.toMediaTypeOrNull(), contentLength)
         }
 
-        private fun buildRedirectRequest(
+        internal fun buildRedirectRequest(
             userResponse: Response,
             method: String,
             newLocationUrl: String
@@ -462,7 +463,16 @@ abstract class AbsCallBack(
                 }
             }
 
-            return requestBuilder.url(newLocationUrl).build()
+            val previousUrl = userResponse.request.url
+            val nextUrl = newLocationUrl.toHttpUrl()
+            // 跨域/跨端口/跨协议重定向不转发 Authorization 凭据，避免泄露到第三方主机或干扰预签名 CDN 链接。
+            if (previousUrl.host != nextUrl.host ||
+                previousUrl.port != nextUrl.port ||
+                previousUrl.scheme != nextUrl.scheme
+            ) {
+                requestBuilder.removeHeader("Authorization")
+            }
+            return requestBuilder.url(nextUrl).build()
         }
 
         private fun toResponse(

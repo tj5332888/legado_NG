@@ -1,0 +1,49 @@
+# 阅读 NG fork（tj5332888/legado_NG）变更记录
+
+本文件只记录本 fork 相对上游 `joestar817/legado_NG` 的长期功能与近期维护，不替代上游
+`CHANGELOG.md`。分支：`feature`；`upstream` 只读对照，`origin` 为本人 fork。
+
+## 上游基线（2026-12-31）
+
+- 已包含 `upstream/main` 至 `18f1160bb`（2026-12-30，阅读抽屉高度上限统一为屏高 85%）。
+- 合并提交：`e2e601ab8`（`c3d1d879d..18f1160bb`，17 个上游提交）。
+- 兼容适配：`NgFilterChipGroup` 的 `SINGLE_ROW_RAIL` 改用上游 `ngChipTrailingFade`；
+  `ExploreGroupedSourceGrid.gridState` 提供 `rememberLazyGridState()` 默认值。
+
+## fork 长期功能
+
+- 包名 `io.legado.app.ngx`（release 后缀 `.release`、debug 后缀 `.debug`），release 更新通道 `official`。
+- 拟人化后台缓存节奏：按书源串行、随机章节间隔、正文长度缩放、每 30 章长休息、夜间静默、
+  错误指数退避与限流抖动；缓存抽屉可开关总节奏、手动间隔、长休息与静默。
+- 书架管理页内嵌缓存管理：总量/分类占用概览、缓存筛选、书卡环形缓存按钮（进度/排队/暂停/停止）、
+  单本与全局暂停、清理残留/全部/应用临时缓存、通知栏逐本进度。
+- 发现页静态刷新：保滚动与展开态、列表常驻、显式刷新就地重取分类、缓存区分类编辑后自动失效。
+- 搜索按字数排序；WebDAV 备份保留数量可配置；朗读定时不写入持久偏好。
+
+## 近期维护（2026-12-31）
+
+| 提交 | 内容 |
+| --- | --- |
+| `73648f3e2` | 更正 `docs/legado-ng-release-cert.pem` 与签名文档：原先误放历史证书 `7F:76…`，实际当前证书及所有已核对稳定包为 `5A:6C…:4B:58` |
+| `6c06193df` | 缓存任务进度只统计当前请求范围：复用缓存/分卷/缺失项记为已处理，前台阅读与重复成功不再污染后台进度 |
+| `11952ca65` | 书卡缓存环钮/长按缓存改走 `CacheBook.startManual`，书源缺失/书已删除/类型不支持时通过 `CacheStartFeedback` 提示；删除旧无反馈私有帮手 |
+| `afda7b7b0` | 自查更正：`BookCacheManager.clear/clearAll` 本就调用 `CacheBook.cancel/close`，撤掉 `cc5877b83` 在外层重复加入的取消与同步调用 |
+| `850535995` | 节奏状态从单个共享文案改为按书源 `ConcurrentHashMap`，并发等待时快书源退出不再抹掉慢书源提示 |
+| `9ed969bf5` | 每次等待登记独立 `CompletableDeferred`，关闭节奏总开关立即唤醒已进入普通间隔/长休息/夜间静默的请求 |
+| `bd44df49f` | 等待区分夜间静默与间隔；关闭静默只放行静默等待，关闭长休息/保存手动间隔只放行间隔等待 |
+| `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
+| `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
+
+对应测试：`CacheBookQueueTest` 28、`ReadingPaceControllerTest` 15、`WebDavBackupRetentionTest` 4、
+`BookshelfCacheViewModelTest` 2、`CacheBookRequestSerializationTest` 2、`BookshelfManageSortTest` 7、
+`BookshelfTypographyTest` 2、`ExploreCategoryCacheTest` 4；合并后 64 条核心回归全部通过。
+上游 `c3d1d879d..18f1160bb` 改动涉及的 33 个测试类也已定向跑过。
+
+## 发布签名与稳定包
+
+- 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
+- 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
+  R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
+- 2026-12-31 最新稳定包：versionName `3.26.123118`，versionCode `28085`，
+  文件名 `legado-ng-feature-release-3.26.123118-vc28085.apk`，
+  APK SHA-256 `A4D302179089E458430655B637057E88F668B87BD9047E65CC57C81162BB4038`。

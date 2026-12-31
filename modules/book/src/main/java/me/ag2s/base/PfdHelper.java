@@ -73,7 +73,8 @@ public final class PfdHelper {
         int n = 0;
         do {
             int count = read(pfd, b, off + n, len - n);
-            if (count < 0)
+            // android.system.Os.read 在 EOF 返回 0（非 -1），count<=0 都必须终止，否则损坏包会死循环
+            if (count <= 0)
                 throw new EOFException();
             n += count;
         } while (n < len);

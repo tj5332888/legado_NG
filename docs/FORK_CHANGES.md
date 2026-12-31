@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `84880480a` | 参考 LegadoTeam `8f3cfdb1c` 修复乱码/空白：Cronet `AbsCallBack` 缺省 Content-Type 去掉硬编码 `charset=utf-8`（交由 `EncodingDetect` 探测 GBK）；新增 `Response.decompressForText()` 供订阅 WebView 拦截解压显式 `Accept-Encoding` 的 gzip/deflate 响应。新增 `OkHttpDecompressTextTest` 4 条 |
 | `5742e35dc` | 参考 legadoPP `3476d3d8c` 修复缓存服务僵尸通知：`CacheBookService` 通知由 `notificationManager.notify` 每秒刷新，原 `onDestroy` 未显式取消刷新协程与移除通知；现保存 `notificationJob` 并在销毁时取消、`stopForeground(STOP_FOREGROUND_REMOVE)` 并 `cancel` 通知，`upCacheBookNotification` 加 `isRun` 守卫 |
 | `abac76d49` | 移植 LegadoTeam `2435354ad`/`5dc52ef88` 同类修复：Android 5/6 的 `NetworkChangedListener` 因缺 `else` 永远返回 null 而不注册接收器（已修并加幂等保护）；`BaseService` 统一 `tryStartForegroundNotification` 捕获 FGS 权限拒绝（含 Android 14+ SecurityException/app-op deny）并返回 `START_NOT_STICKY` 停服不闪退，`McpService` 先提升前台再启动监听 |
 | `7c6586895` | 修复「按字数排序搜索完后不在第一页」：LazyColumn 按 item key 锚定旧可见项，节流批次把长书插到前面会把索引推到中段；现通过 `scrollToTopToken` 在新查询发起、切换字数排序、字数排序新搜索结束时回顶（loadMore 分页不打断浏览位置）。新增 `SearchSortScrollTest` 3 条 |
@@ -61,6 +62,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2026-12-31 最新稳定包（由 `5742e35dc` 构建）：versionName `3.26.123121`，versionCode `28099`，
-  文件名 `legado-ng-feature-release-3.26.123121.apk`，
-  APK SHA-256 `F305CBABF8EC9650FFB8AB3F7BF2BB8146ED0CC831BF84F8F762ED9E69A8F863`。
+- 2026-12-31 最新稳定包（由 `84880480a` 构建）：versionName `3.26.123121`，versionCode `28101`，
+  文件名 `legado-ng-feature-release-3.26.123121-vc28101.apk`，
+  APK SHA-256 `329AAF39EDEADF9B138B36161CE73676FC5AF0D31FFF617CF48CBC397029ADA4`。

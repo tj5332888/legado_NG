@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `246a81c46` | 修复选择器索引 `ElementsSingle` 区间负步长计算错误：原把 `step = -2` 当负下标加 `len` 变成 `len-2` 的大正步长，导致 `[8:2:-2]` 只返回首项丢中间项；改为传正步长 `abs(stepX)`（方向由下方 `..`/`downTo` 决定）。另修非 `[]` 分支空数字段 `l.toInt()` 与 `rus.last()` 越界对畸形索引抛 `NumberFormatException`/`NoSuchElementException` 的问题。新增纯 JVM 测试 3 条，analyzeRule 共 11 条通过 |
 | `f91fd62d7` | 修复 `AnalyzeByJSoup` 的 `@CSS:` 规则只写选择器省略 `@text`/`@属性` 后缀时 `lastIndexOf('@')` 返回 `-1` 导致 `ruleStrX.take(-1)` 抛 `IllegalArgumentException` 规则解析报错：无后缀时默认提取匹配元素 `text`，有后缀时保持原 CSS 拆分逻辑不变。新增纯 JVM 测试 2 条，相关共 6 条通过 |
 | `79d61a89e` | 参考新挖掘 fork `Serendiy-Coisini/legado-loong-reader4.0` `97a689db6` 修复 `RuleAnalyzer` 健壮性：括号/方括号未平衡时原抛 `java.lang.Error`（穿透所有 `catch(Exception)` 直接崩进程），改为 `NoStackTraceException`；并修三处越界——`trim()` 空串/全分隔符 `queue[pos]` 越界，以及两个 `chomp*Balanced` 循环判 `pos == queue.length` 被末尾反斜杠双跳越过的死循环越界（改 `pos >= queue.length`）。新增纯 JVM 测试 4 条，共 6 条通过 |
 | `228f1a8fa` | 修复阅读模拟解锁章数计算 `Period.between(...).days` 用了「月内剩余天数」(0..30) 导致书龄超一个月后解锁章数周期性跌回，改用 `ChronoUnit.DAYS` 总天数；并处理 `startDate` 默认 null 抛 NPE（回退今天与 `getStartDate()` 一致，原会在书架算未读章数时崩列表）与 Int 溢出。同时 `Book.fileCharset()` 对非法编码名回退 UTF-8（防本地 TXT 打不开），修 `StringUtils.trim` 全空白返回空格边界及 `dateConvert` 12 小时制 `HOUR` 把中午 12 点当 0 点。新增测试 4 条，共 7 条通过 |
@@ -113,6 +114,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010106`，versionCode `28190`，
-  文件名 `legado-ng-feature-release-3.27.010106-vc28190.apk`，
-  APK SHA-256 `53DAC99B72BF120E84B6E99482955994E211C019F0D78C66CD909D5F9FB87CAC`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010106`，versionCode `28192`，
+  文件名 `legado-ng-feature-release-3.27.010106-vc28192.apk`，
+  APK SHA-256 `5EEBFD833438852D212CCAB0A31D3FBDE8B0D2361D7686FB8AC087990F3BF28A`。

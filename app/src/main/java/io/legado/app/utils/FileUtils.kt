@@ -1,5 +1,6 @@
 package io.legado.app.utils
 
+import android.os.Build
 import android.os.Environment
 import android.webkit.MimeTypeMap
 import androidx.annotation.IntDef
@@ -48,6 +49,42 @@ object FileUtils {
             e.printOnDebug()
         }
         return file
+    }
+
+    /**
+     * 原子写入文本：先写同目录临时文件并校验字节数，再原子替换目标文件。
+     * 避免「先删再写」在进程被杀时丢配置、或并发写同一文件时留下半截 JSON。
+     * 写入失败抛异常并清理临时文件，旧目标文件保持原样。
+     */
+    @Synchronized
+    fun writeTextAtomic(filePath: String, text: String) {
+        val target = File(filePath)
+        val parent = target.parentFile
+        if (parent != null && !parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+            throw IOException("无法创建目录 $parent")
+        }
+        val temp = File(filePath + ".tmp")
+        try {
+            val expectedBytes = text.toByteArray(Charsets.UTF_8).size.toLong()
+            val encoded = text.toByteArray(Charsets.UTF_8)
+            FileOutputStream(temp, false).use { out ->
+                out.write(encoded)
+                out.flush()
+            }
+            if (temp.length() != expectedBytes) throw IOException("临时文件写入长度不符")
+            if (Build.VERSION.SDK_INT >= 26) {
+                java.nio.file.Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            } else {
+                // Android Linux 同目录 rename 原子覆盖已有目标，不先 unlink。
+                if (!temp.renameTo(target)) throw IOException("无法原子替换文件 $filePath")
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
     }
 
     fun createFileWithReplace(filePath: String): File {

@@ -257,14 +257,8 @@ object ReadBookConfig {
         }
         Coroutine.async {
             synchronized(this) {
-                GSON.toJson(configList).let {
-                    FileUtils.delete(configFilePath)
-                    FileUtils.createFileIfNotExist(configFilePath).writeText(it)
-                }
-                GSON.toJson(shareConfig).let {
-                    FileUtils.delete(shareConfigFilePath)
-                    FileUtils.createFileIfNotExist(shareConfigFilePath).writeText(it)
-                }
+                FileUtils.writeTextAtomic(configFilePath, GSON.toJson(configList))
+                FileUtils.writeTextAtomic(shareConfigFilePath, GSON.toJson(shareConfig))
             }
         }
     }

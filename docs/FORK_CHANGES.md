@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `34c3222e8` | JS 书源导入沙箱遮蔽 Java 互操作绑定：`getRuntimeScope` 链到 `initStandardObjects` 后 `java`/`Packages` 可达，导入脚本违背「运行时绑定不可见」契约；现以 `Undefined` 遮蔽 `java`/`Packages`/`importClass`/`importPackage`/`JavaAdapter`。该失败在 2026-12-07 基线即存在（上游 `34cc2757c` 引入），非本轮移植引入 |
 
 对应测试：`CacheBookQueueTest` 28、`ReadingPaceControllerTest` 15、`WebDavBackupRetentionTest` 4、
 `BookshelfCacheViewModelTest` 2、`CacheBookRequestSerializationTest` 2、`BookshelfManageSortTest` 7、
@@ -47,6 +48,9 @@
 的多人听书归因可作为后续候选；`CCSSNE/legadoC` 只有发布快照、`Jingshiro/legado` 已停更数月，不整包合并。
 首个已移植项为 `be8ebe6f5`（GitHub 更新限流/访问拒绝诊断），新增 `GitHubUpdateRateLimitTest` 4 条，
 原有 `AppUpdateReleaseTest` 12 条继续通过。
+第 2 项评估（LegadoTeam `953c884fd` JS 库隔离）结论为不移植：NG 已有按书源命名空间隔离、
+`RhinoClassShutter` 类策略与 `JsLibraryBundle` 安全模型，直接套旧架构 diff 会倒退；
+但顺藤排查出上述导入沙箱契约失败并已修复（`34c3222e8`）。
 
 ## 发布签名与稳定包
 

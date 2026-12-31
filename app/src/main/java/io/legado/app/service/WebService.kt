@@ -106,8 +106,11 @@ class WebService : BaseService() {
                 hostAddress = getString(R.string.network_connection_unavailable)
                 notificationList.add(hostAddress)
             }
-            startForegroundNotification()
-            postEvent(EventBus.WEB_SERVICE, hostAddress)
+            if (tryStartForegroundNotification()) {
+                postEvent(EventBus.WEB_SERVICE, hostAddress)
+            } else {
+                stopSelf()
+            }
         }
     }
 
@@ -170,7 +173,10 @@ class WebService : BaseService() {
                 hostAddress = notificationList.first()
                 isRun = true
                 postEvent(EventBus.WEB_SERVICE, hostAddress)
-                startForegroundNotification()
+                if (!tryStartForegroundNotification()) {
+                    stopSelf()
+                    return
+                }
             } catch (e: IOException) {
                 toastOnUi(e.localizedMessage ?: "")
                 e.printOnDebug()

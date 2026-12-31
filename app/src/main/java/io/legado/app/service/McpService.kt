@@ -1,14 +1,12 @@
 package io.legado.app.service
 
 import android.annotation.SuppressLint
-import android.app.ForegroundServiceStartNotAllowedException
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import io.legado.app.R
 import io.legado.app.base.BaseService
 import io.legado.app.constant.AppConst
-import io.legado.app.constant.AppLog
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.IntentAction
 import io.legado.app.constant.NotificationId
@@ -67,19 +65,22 @@ class McpService : BaseService() {
         networkChangedListener.register()
         networkChangedListener.onNetworkChanged = {
             updateHostAddress()
-            startForegroundNotification()
+            if (!tryStartForegroundNotification()) stopSelf()
             postEvent(EventBus.MCP_SERVICE, hostAddress)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 系统允许前台运行后才启动监听；拒绝时由 BaseService 停服，不进入 START_STICKY。
+        val result = super.onStartCommand(intent, flags, startId)
+        if (!isForegroundServiceRunning) return START_NOT_STICKY
         when (intent?.action) {
             IntentAction.stop -> stopSelf()
             "copyHostAddress" -> sendToClip(hostAddress)
             "serve" -> Unit
             else -> upMcpServer()
         }
-        return super.onStartCommand(intent, flags, startId)
+        return result
     }
 
     override fun onDestroy() {
@@ -105,7 +106,10 @@ class McpService : BaseService() {
                 updateHostAddress()
                 isRun = true
                 postEvent(EventBus.MCP_SERVICE, hostAddress)
-                startForegroundNotification()
+                if (!tryStartForegroundNotification()) {
+                    stopSelf()
+                    return
+                }
             } catch (e: IOException) {
                 toastOnUi(e.localizedMessage ?: "")
                 e.printOnDebug()
@@ -160,14 +164,6 @@ class McpService : BaseService() {
             servicePendingIntent<McpService>(IntentAction.stop)
         )
         val notification = builder.build()
-        try {
-            startForeground(NotificationId.McpService, notification)
-        } catch (e: ForegroundServiceStartNotAllowedException) {
-            // Android 12+ background-start restrictions or Android 15+ per-type
-            // foreground-service quota. MCP is optional; keep the app bootable.
-            AppLog.put("MCP foreground service not allowed", e)
-            e.printOnDebug()
-            stopSelf()
-        }
+        startForeground(NotificationId.McpService, notification)
     }
 }

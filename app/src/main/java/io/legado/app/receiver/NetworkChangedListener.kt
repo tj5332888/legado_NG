@@ -21,9 +21,13 @@ class NetworkChangedListener(private val context: Context) {
     private val receiver: NetworkChangedReceiver? by lazy {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             NetworkChangedReceiver()
+        } else {
+            null
         }
-        return@lazy null
     }
+
+    private var isReceiverRegistered = false
+    private var isCallbackRegistered = false
 
     private val networkCallback: ConnectivityManager.NetworkCallback? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -39,24 +43,36 @@ class NetworkChangedListener(private val context: Context) {
     @SuppressLint("MissingPermission", "UnspecifiedRegisterReceiverFlag")
     fun register() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            networkCallback?.let {
-                connectivityManager.registerDefaultNetworkCallback(it)
+            if (!isCallbackRegistered) {
+                networkCallback?.let {
+                    connectivityManager.registerDefaultNetworkCallback(it)
+                    isCallbackRegistered = true
+                }
             }
         } else {
-            receiver?.let {
-                context.registerReceiver(it, it.filter)
+            if (!isReceiverRegistered) {
+                receiver?.let {
+                    context.registerReceiver(it, it.filter)
+                    isReceiverRegistered = true
+                }
             }
         }
     }
 
     fun unRegister() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            networkCallback?.let {
-                connectivityManager.unregisterNetworkCallback(it)
+            if (isCallbackRegistered) {
+                networkCallback?.let {
+                    runCatching { connectivityManager.unregisterNetworkCallback(it) }
+                }
+                isCallbackRegistered = false
             }
         } else {
-            receiver?.let {
-                context.unregisterReceiver(it)
+            if (isReceiverRegistered) {
+                receiver?.let {
+                    runCatching { context.unregisterReceiver(it) }
+                }
+                isReceiverRegistered = false
             }
         }
     }

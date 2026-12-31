@@ -7,11 +7,13 @@ import androidx.annotation.CallSuper
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
+import io.legado.app.constant.AppLog
 import io.legado.app.help.LifecycleHelp
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.lib.permission.Permissions
 import io.legado.app.lib.permission.PermissionsCompat
 import io.legado.app.utils.LogUtils
+import io.legado.app.utils.isForegroundServiceStartDenied
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,10 @@ abstract class BaseService : LifecycleService() {
 
     private val simpleName = this::class.simpleName.toString()
     private var isForeground = false
+
+    /** 是否已成功提升为前台服务（权限被拒停服时为 false）。 */
+    protected val isForegroundServiceRunning: Boolean
+        get() = isForeground
 
     fun <T> execute(
         scope: CoroutineScope = lifecycleScope,
@@ -48,7 +54,10 @@ abstract class BaseService : LifecycleService() {
             "onStartCommand $intent ${intent?.toUri(0)}"
         }
         if (!isForeground) {
-            startForegroundNotification()
+            if (!tryStartForegroundNotification()) {
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
             isForeground = true
         }
         return super.onStartCommand(intent, flags, startId)
@@ -87,6 +96,27 @@ abstract class BaseService : LifecycleService() {
     }
 
     /**
+     * 尝试把服务提升到前台并发送通知。
+     * 系统拒绝前台服务（FGS 类型/权限/app-op 被拒、后台启动受限等）时返回 false 而不抛崩应用，
+     * 非 FGS 相关的异常仍然向上抛出。
+     */
+    protected open fun tryStartForegroundNotification(): Boolean {
+        return runCatching {
+            startForegroundNotification()
+        }.fold(
+            onSuccess = { true },
+            onFailure = { error ->
+                if (!error.isForegroundServiceStartDenied()) throw error
+                AppLog.put(
+                    "Foreground service start denied (${javaClass.simpleName}): ${error.localizedMessage}",
+                    error
+                )
+                false
+            }
+        )
+    }
+
+    /**
      * 检测通知权限和后台权限
      */
     private fun checkPermission() {
@@ -94,8 +124,10 @@ abstract class BaseService : LifecycleService() {
             .addPermissions(Permissions.POST_NOTIFICATIONS)
             .rationale(R.string.notification_permission_rationale)
             .onGranted {
-                if (lifecycleScope.isActive) {
-                    startForegroundNotification()
+                if (lifecycleScope.isActive && !isForeground) {
+                    if (tryStartForegroundNotification()) {
+                        isForeground = true
+                    }
                 }
             }
             .request()

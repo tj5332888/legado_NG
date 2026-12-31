@@ -186,6 +186,36 @@ fun Context.startForegroundServiceCompat(intent: Intent) {
     }
 }
 
+/**
+ * 判断是否为系统拒绝前台服务提升（如 Android 12+ 后台限制、Android 14+ FGS 类型或
+ * specialUse app-op 权限被拒）。用类名匹配而不是直接引用 ForegroundServiceStartNotAllowedException，
+ * 避免低版本 Android 在未加载该类时触发异常匹配阶段的 NoClassDefFoundError。
+ */
+internal fun Throwable.isForegroundServiceStartDenied(): Boolean {
+    var current: Throwable? = this
+    while (current != null) {
+        val simpleName = current.javaClass.simpleName
+        if (simpleName == "ForegroundServiceStartNotAllowedException" ||
+            simpleName == "MissingForegroundServiceTypeException"
+        ) {
+            return true
+        }
+        if (current is SecurityException) {
+            val message = current.message.orEmpty()
+            if (message.contains("foreground", ignoreCase = true) ||
+                message.contains("fgs", ignoreCase = true) ||
+                message.contains("appop", ignoreCase = true) ||
+                message.contains("app-op", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        val next = current.cause
+        current = next?.takeUnless { it === current }
+    }
+    return false
+}
+
 val Context.defaultSharedPreferences: SharedPreferences
     get() = PreferenceManager.getDefaultSharedPreferences(this)
 

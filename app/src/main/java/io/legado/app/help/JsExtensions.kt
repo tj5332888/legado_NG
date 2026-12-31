@@ -44,6 +44,7 @@ import io.legado.app.utils.EncoderUtils
 import io.legado.app.utils.EncodingDetect
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
+import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.HtmlFormatter
 import io.legado.app.utils.JsURL
 import io.legado.app.utils.MD5Utils
@@ -81,8 +82,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.SimpleTimeZone
 import java.util.UUID
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import androidx.core.net.toUri
@@ -1143,17 +1142,8 @@ interface JsExtensions : JsEncodeUtils {
         } else {
             HexUtil.decodeHex(url)
         }
-        val bos = ByteArrayOutputStream()
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
-            var entry: ZipEntry
-            while (zis.nextEntry.also { entry = it } != null) {
-                if (entry.name.equals(path)) {
-                    zis.use { it.copyTo(bos) }
-                    return bos.toByteArray()
-                }
-                entry = zis.nextEntry
-            }
-        }
+        val result = ZipUtils.readEntryBytes(ByteArrayInputStream(bytes), path)
+        if (result != null) return result
 
         log("getZipContent 未发现内容")
         return null

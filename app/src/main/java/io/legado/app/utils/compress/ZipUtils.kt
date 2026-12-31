@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -249,7 +250,10 @@ object ZipUtils {
         while (zipInputStream.nextEntry.also { entry = it } != null) {
             val entryName = entry!!.name
             val entryFile = File(dir, entryName)
-            if (!entryFile.canonicalPath.startsWith(dir.canonicalPath)) {
+            // 用 Path.startsWith 按路径段比较，避免 String.startsWith 让 ../restore_evil/x
+            // 这种与目标目录同名前缀的兄弟目录路径绕过检查写到目录外。
+            val basePath = dir.canonicalFile.toPath()
+            if (!entryFile.canonicalFile.toPath().startsWith(basePath)) {
                 throw SecurityException("压缩文件只能解压到指定路径")
             }
             if (entry.isDirectory) {
@@ -273,6 +277,40 @@ object ZipUtils {
             }
         }
         return files
+    }
+
+    /**
+     * 从 zip 输入流中读取指定名称的第一个非目录条目字节。
+     * 每个条目只推进一次 nextEntry；超 maxBytes 立即抛异常中止，避免恶意压缩包撑爆内存。
+     */
+    fun readEntryBytes(
+        inputStream: InputStream,
+        entryName: String,
+        maxBytes: Long = 64L * 1024 * 1024,
+    ): ByteArray? {
+        ZipInputStream(BufferedInputStream(inputStream)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val current = entry
+                if (!current.isDirectory && current.name == entryName) {
+                    val bos = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val read = zis.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        total += read
+                        require(total <= maxBytes) { "zip 条目超过大小限制($maxBytes): $entryName" }
+                        bos.write(buffer, 0, read)
+                    }
+                    return bos.toByteArray()
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        return null
     }
 
     /* 遍历目录获取所有文件名 */
@@ -331,12 +369,10 @@ object ZipUtils {
         val entries = zip.entries()
         while (entries.hasMoreElements()) {
             val entryName = (entries.nextElement() as ZipEntry).name
-            if (entryName.contains("../")) {
+            if (entryName.contains("../") || entryName.contains("..\\")) {
                 DebugLog.e(javaClass.name, "entryName: $entryName is dangerous!")
-                paths.add(entryName)
-            } else {
-                paths.add(entryName)
             }
+            paths.add(entryName)
         }
         zip.close()
         return paths

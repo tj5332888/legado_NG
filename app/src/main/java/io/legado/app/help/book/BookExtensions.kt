@@ -30,7 +30,7 @@ import io.legado.app.utils.toastOnUi
 import splitties.init.appCtx
 import java.io.File
 import java.time.LocalDate
-import java.time.Period.between
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
@@ -426,11 +426,16 @@ fun Book.getExportFileName(
 fun Book.simulatedTotalChapterNum(): Int {
     return if (readSimulating()) {
         val currentDate = LocalDate.now()
-        val daysPassed = between(config.startDate, currentDate).days + 1
-        // 计算当前应该解锁到哪一章
-        val chaptersToUnlock =
-            max(0, (config.startChapter ?: 0) + (daysPassed * config.dailyChapters))
-        min(totalChapterNum, chaptersToUnlock)
+        // startDate 可空（未设置或旧备份缺失）时回退为今天，与 getStartDate() 语义一致，避免 NPE。
+        val startDate = config.startDate ?: currentDate
+        // 必须用 ChronoUnit.DAYS 计算总天数：Period.getDays() 只是「月内剩余天数」(0..30)，
+        // 超过一个月后解锁章数会周期性跌回低位（如 44 天前只算成 14 天）。
+        val daysPassed = ChronoUnit.DAYS.between(startDate, currentDate) + 1L
+        val startChapter = (config.startChapter ?: 0).coerceAtLeast(0).toLong()
+        val dailyChapters = config.dailyChapters.coerceAtLeast(0).toLong()
+        val chaptersToUnlock = startChapter + (daysPassed.coerceAtLeast(0L) * dailyChapters)
+        val cap = totalChapterNum.coerceAtLeast(0).toLong()
+        chaptersToUnlock.coerceIn(0L, cap).toInt()
     } else {
         totalChapterNum
     }

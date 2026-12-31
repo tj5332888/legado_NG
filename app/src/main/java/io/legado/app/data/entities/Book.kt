@@ -181,7 +181,8 @@ data class Book(
     }
 
     fun fileCharset(): Charset {
-        return charset(charset ?: "UTF-8")
+        // 导入备份或历史配置可能写入非法编码名，失败回退 UTF-8 避免本地书打开正文抛 UnsupportedCharsetException
+        return runCatching { charset(charset ?: "UTF-8") }.getOrDefault(Charsets.UTF_8)
     }
 
     @IgnoredOnParcel

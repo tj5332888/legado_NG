@@ -66,7 +66,7 @@ object StringUtils {
             val difMin = difSec / 60
             val difHour = difMin / 60
             val difDate = difHour / 60
-            val oldHour = calendar.get(Calendar.HOUR)
+            val oldHour = calendar.get(Calendar.HOUR_OF_DAY)
             //如果没有时间
             if (oldHour == 0) {
                 //比日期:昨天今天和明天
@@ -285,14 +285,13 @@ object StringUtils {
         if (isEmpty(s)) return ""
         var start = 0
         val len = s.length
-        var end = len - 1
+        var end = len
         while (start < end && (s[start].code <= 0x20 || s[start] == '　')) {
             ++start
         }
-        while (start < end && (s[end].code <= 0x20 || s[end] == '　')) {
+        while (end > start && (s[end - 1].code <= 0x20 || s[end - 1] == '　')) {
             --end
         }
-        ++end
         return if (start > 0 || end < len) s.substring(start, end) else s
     }
 

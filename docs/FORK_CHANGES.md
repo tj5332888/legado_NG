@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `647ac1a26` | 参考 Max SUM `284a28a5e` 为剩余非会话代码编辑入口（AI 模板/字典/替换规则/段评图标）加 `CodeEditTextTransport`：超 32k 字符文本走进程内纯内存缓存只传 key，避免 Binder 事务过大触发 `TransactionTooLargeException`；源编辑字段原本已有会话存储不受影响。另加 `TextPage.containPos` 空表保护。新增测试 3 条 |
 | `264c65d94` | 参考 Max SUM `5183d9b2f` 修复前台服务通知被静默丢弃：通知渠道 `createNotificationChannels` 提前到异步慢活之前同步执行；通知权限授予回调去掉 `!isForeground` 限制立即补投（Android 13+ 未授权时投递被吞） |
 | `a30054e61` | 参考 Max SUM `09da24f57` 持久化分类 JS 的 `infoMap` 副作用：`exploreKinds` 执行分类 JS 后立即 `saveNow()` 落盘，缓存命中也以 `hasPersisted()` 为条件（未落盘存量自动重跑一次补齐筛选参数） |
 | `6e26c731f` | 参考 Max SUM `ce3a1f769`/`99817451c` 修复图片二次解密：已成品的 `data:` 图片不再跑第二次 `imageDecode` 规则；`isImageBytes` 按魔数识别格式，原图本就是图片而解密结果异常/非图时回退原图（ByteArray 与 InputStream 两个 `decode` 重载都修）。新增 `ImageUtilsDataUrlAndFallbackTest` 3 条 |
@@ -86,6 +87,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `a30054e61` 构建）：versionName `3.27.010101`，versionCode `28142`，
-  文件名 `legado-ng-feature-release-3.27.010101-vc28142.apk`，
-  APK SHA-256 `7F10136B61DA4E3A8A69A63EA2206B758BF8687B527097D75A8B1574ABAF7F83`。
+- 2027-01-01 最新稳定包（由 `647ac1a26` 构建）：versionName `3.27.010101`，versionCode `28144`，
+  文件名 `legado-ng-feature-release-3.27.010101-vc28144.apk`，
+  APK SHA-256 `17F84914B0CC806E5F9BCDDF50623284DFBDB25D9E0382BA0232C1191EF9C1A3`。

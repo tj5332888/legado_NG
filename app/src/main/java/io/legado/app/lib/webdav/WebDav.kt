@@ -11,8 +11,6 @@ import io.legado.app.help.http.text
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.model.analyzeRule.CustomUrl
 import io.legado.app.utils.NetworkUtils
-import io.legado.app.utils.findNS
-import io.legado.app.utils.findNSPrefix
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.toRequestBody
 import kotlinx.coroutines.Dispatchers.IO
@@ -183,17 +181,11 @@ open class WebDav(
      */
     private fun parseBody(s: String): List<WebDavFile> {
         val list = ArrayList<WebDavFile>()
-        val document = kotlin.runCatching {
-            Jsoup.parse(s, Parser.xmlParser())
-        }.getOrElse {
-            Jsoup.parse(s)
-        }
-        val ns = document.findNSPrefix("DAV:")
-        val elements = document.findNS("response", ns)
+        val entries = parseWebDavEntries(s)
         val urlStr = httpUrl ?: return list
-        for (element in elements) {
-            //依然是优化支持 caddy 自建的 WebDav ，其目录后缀都为“/”, 所以删除“/”的判定，不然无法获取该目录项
-            val href = element.findNS("href", ns)[0].text()
+        for (entry in entries) {
+            //保留 NG 原 URL 处理：href 原始转义形式用于 URL（保留保留字符转义），显示名与 urlName 才解码
+            val href = entry.href
             val hrefDecode = URLDecoder.decodeForPath(href, Charsets.UTF_8)
             val fileName = URLDecoder.decodeForPath(href.removeSuffix("/").substringAfterLast("/"), Charsets.UTF_8)
             val webDavFile: WebDav
@@ -201,27 +193,11 @@ open class WebDav(
                 val urlName = hrefDecode.ifEmpty {
                     url.file.replace("/", "")
                 }
-                val displayName = element
-                    .findNS("displayname", ns)
-                    .firstOrNull()?.text()?.takeIf { it.isNotEmpty() }
-                    ?: fileName
-                val contentType = element
-                    .findNS("getcontenttype", ns)
-                    .firstOrNull()?.text().orEmpty()
-                val resourceType = element
-                    .findNS("resourcetype", ns)
-                    .firstOrNull()?.html()?.trim().orEmpty()
-                val size = kotlin.runCatching {
-                    element.findNS("getcontentlength", ns)
-                        .firstOrNull()?.text()?.toLong() ?: 0
-                }.getOrDefault(0)
-                val lastModify: Long = kotlin.runCatching {
-                    element.findNS("getlastmodified", ns)
-                        .firstOrNull()?.text()?.let {
-                            ZonedDateTime.parse(it, dateTimeFormatter)
-                                .toInstant().toEpochMilli()
-                        }
-                }.getOrNull() ?: 0
+                val displayName = entry.displayName ?: fileName
+                val contentType = entry.contentType
+                val resourceType = entry.resourceType
+                val size = entry.size
+                val lastModify = entry.lastModify
                 // Decode names for display only; reserved characters must stay escaped in URLs.
                 var fullURL = NetworkUtils.getAbsoluteURL(urlStr, href)
                 if (WebDavFile.isDir(contentType, resourceType) && !fullURL.endsWith("/")) {
@@ -236,7 +212,7 @@ open class WebDav(
                     contentType = contentType,
                     resourceType = resourceType,
                     lastModify = lastModify,
-                    etag = element.findNS("getetag", ns).firstOrNull()?.text()?.takeIf { it.isNotBlank() },
+                    etag = entry.etag,
                 )
                 list.add(webDavFile)
             } catch (e: MalformedURLException) {
@@ -257,7 +233,11 @@ open class WebDav(
                 addHeader("Depth", "0")
                 val requestBody = EXISTS.toRequestBody("application/xml".toMediaType())
                 method("PROPFIND", requestBody)
-            }.use { it.isSuccessful }
+            }.use { response ->
+                // 目标不存在时 WebDAV 服务器常返回外层 HTTP 207 而内部 propstat 为 404——只看外层 isSuccessful
+                // 会误判目录已存在导致 makeAsDir 跳过 MKCOL。解析内部条目（仅收 200 propstat 且有 href）验证。
+                response.isSuccessful && parseWebDavEntries(response.body.string()).isNotEmpty()
+            }
         }.onFailure {
             currentCoroutineContext().ensureActive()
         }.getOrDefault(false)

@@ -16,7 +16,6 @@ object NetworkLog {
     private const val MAX_RETAINED_TEXT_BYTES = 16L * 1024L * 1024L
     private const val DEFAULT_SOURCE = "全局"
     private const val REDACTED = "[已脱敏]"
-    private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT)
     private val nextId = AtomicLong(0)
     private val items = arrayListOf<Entry>()
     private var retainedTextBytes = 0L
@@ -397,7 +396,11 @@ object NetworkLog {
     ) {
         val summary: String
             get() = buildString {
-                append('[').append(timeFormat.format(Date(time))).append("] ")
+                // 不能共用 NetworkLog 单例的 SimpleDateFormat：Entry.summary/detail 会被主线程列表、
+                // 导出/复制等多个线程无锁并发读取，SimpleDateFormat 内部 Calendar 非线程安全会串数据或崩溃。
+                // 每次格式化创建局部实例开销极小且无锁竞争，输出格式与 Locale.ROOT 完全一致。
+                val formattedTime = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(Date(time))
+                append('[').append(formattedTime).append("] ")
                 append(type).append(' ')
                 append(method).append(' ')
                 statusCode?.let { append(it).append(' ') }

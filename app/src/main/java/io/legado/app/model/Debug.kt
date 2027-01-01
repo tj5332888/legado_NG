@@ -23,8 +23,9 @@ object Debug {
     var callback: Callback? = null
     private var debugSource: String? = null
     private val tasks: CompositeCoroutine = CompositeCoroutine()
-    val debugMessageMap = HashMap<String, String>()
-    private val debugTimeMap = HashMap<String, Long>()
+    val debugMessageMap = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val debugTimeMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile
     var isChecking: Boolean = false
 
     @SuppressLint("ConstantLocale")
@@ -89,6 +90,7 @@ object Debug {
         return callback != null && debugSource == sourceUrl
     }
 
+    @Synchronized
     fun startChecking(source: BookSource) {
         isChecking = true
         debugTimeMap[source.bookSourceUrl] = System.currentTimeMillis()
@@ -99,10 +101,12 @@ object Debug {
         isChecking = false
     }
 
+    @Synchronized
     fun getRespondTime(sourceUrl: String): Long {
         return debugTimeMap[sourceUrl] ?: CheckSource.timeout
     }
 
+    @Synchronized
     fun updateFinalMessage(sourceUrl: String, state: String) {
         if (debugTimeMap[sourceUrl] != null && debugMessageMap[sourceUrl] != null) {
             val spendingTime = System.currentTimeMillis() - debugTimeMap[sourceUrl]!!

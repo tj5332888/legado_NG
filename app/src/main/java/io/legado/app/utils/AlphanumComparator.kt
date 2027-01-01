@@ -23,17 +23,20 @@ object AlphanumComparator : Comparator<String> {
             // If both chunks contain numeric characters, sort them numerically.
             var result: Int
             if (isDigit(thisChunk[0]) && isDigit(thatChunk[0])) {
-                // Simple chunk comparison by length.
-                val thisChunkLength = thisChunk.length
-                result = thisChunkLength - thatChunk.length
-                // If equal, the first different number counts.
+                // 数字块先剥前导零按真实数值大小比较（否则 "第002话"(块长3) 会排在 "第10话"(块长2) 后面、
+                // "01" 排在 "2" 后面）；数值相等时再按原始块长度（前导零个数）作稳定次序，保证严格弱序。
+                val thisSignificant = thisChunk.trimStart('0').ifEmpty { "0" }
+                val thatSignificant = thatChunk.trimStart('0').ifEmpty { "0" }
+                result = thisSignificant.length - thatSignificant.length
                 if (result == 0) {
-                    for (i in 0 until thisChunkLength) {
-                        result = thisChunk[i] - thatChunk[i]
-                        if (result != 0) {
-                            return result
-                        }
+                    var i = 0
+                    while (i < thisSignificant.length && result == 0) {
+                        result = thisSignificant[i] - thatSignificant[i]
+                        i++
                     }
+                }
+                if (result == 0) {
+                    result = thisChunk.length - thatChunk.length
                 }
             } else {
                 result = thisChunk.compareTo(thatChunk)

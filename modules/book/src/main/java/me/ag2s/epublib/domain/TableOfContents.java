@@ -63,8 +63,22 @@ public class TableOfContents implements Serializable {
      */
     public TOCReference addSection(Resource resource, String path,
                                    String pathSeparator) {
-        String[] pathElements = path.split(pathSeparator);
-        return addSection(resource, pathElements);
+        if (path == null) {
+            return null;
+        }
+        if (pathSeparator == null || pathSeparator.isEmpty()) {
+            return addSection(resource, new String[]{path});
+        }
+        // pathSeparator 按字面量处理而非正则（否则分隔符为 "." / "|" 时切不出任何段，静默丢目录项），
+        // 并过滤首尾分隔符产生的空段，避免生成空标题幽灵目录节点。
+        String[] rawElements = path.split(java.util.regex.Pattern.quote(pathSeparator));
+        List<String> nonEmpty = new ArrayList<>(rawElements.length);
+        for (String element : rawElements) {
+            if (!element.isEmpty()) {
+                nonEmpty.add(element);
+            }
+        }
+        return addSection(resource, nonEmpty.toArray(new String[0]));
     }
 
     /**
@@ -140,12 +154,16 @@ public class TableOfContents implements Serializable {
         if (pathElements == null || pathElements.length == 0) {
             return null;
         }
+        for (int idx : pathElements) {
+            if (idx < 0) {
+                return null;
+            }
+        }
         TOCReference result = null;
         List<TOCReference> currentTocReferences = this.tocReferences;
         for (int i = 0; i < pathElements.length; i++) {
             int currentIndex = pathElements[i];
-            if (currentIndex > 0 && currentIndex < (currentTocReferences.size()
-                    - 1)) {
+            if (currentIndex < currentTocReferences.size()) {
                 result = currentTocReferences.get(currentIndex);
             } else {
                 result = null;
@@ -175,7 +193,7 @@ public class TableOfContents implements Serializable {
     private String createSectionTitle(int[] pathElements, int pathPos,
                                       int lastPos,
                                       String sectionPrefix, String sectionNumberSeparator) {
-        StringBuilder title = new StringBuilder(sectionPrefix);
+        StringBuilder title = new StringBuilder(sectionPrefix != null ? sectionPrefix : "");
         for (int i = 0; i < pathPos; i++) {
             if (i > 0) {
                 title.append(sectionNumberSeparator);

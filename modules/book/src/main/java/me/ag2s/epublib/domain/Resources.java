@@ -51,9 +51,17 @@ public class Resources implements Serializable {
                 resourcesById.remove(previousByHref.getId());
             }
         }
+        // 先从 id 索引移除本对象的所有旧映射：否则重复 add 同一实例时，fixResourceId 会把它自己的 id
+        // 误判为与其他资源冲突而改名（导致 EpubBook.addSection 书脊按 id 去重失效、插入重复 spine 项），
+        // 或外部 setId 后重新 add 时旧 id 残留在 resourcesById 成为幽灵映射。
+        java.util.Iterator<Map.Entry<String, Resource>> idIt = resourcesById.entrySet().iterator();
+        while (idIt.hasNext()) {
+            if (idIt.next().getValue() == resource) {
+                idIt.remove();
+            }
+        }
         fixResourceHref(resource);
         fixResourceId(resource);
-        // 若本次替换 resource 对象本身但 id 变了（显式 setId 后再 add 同一对象），清理其旧 id 映射
         this.resources.put(resource.getHref(), resource);
         resourcesById.put(resource.getId(), resource);
         return resource;

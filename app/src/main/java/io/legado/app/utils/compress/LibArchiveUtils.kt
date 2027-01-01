@@ -389,11 +389,24 @@ object LibArchiveUtils {
 
     private fun newStringFromBytes(bytes: ByteArray?): String? {
         bytes ?: return null
-        val cd = CharsetDetector()
-        cd.setText(bytes)
-        val c = cd.detectAll().first().name
-        return String(bytes, Charset.forName(c))
+        return decodeEntryNameBytes(bytes)
+    }
 
+    internal fun decodeEntryNameBytes(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        // CharsetDetector.detectAll() 对无法判断的输入可能返回空数组，first() 会抛 NoSuchElementException；
+        // ICU 识别出的部分编码名也可能不被 java.nio.charset.Charset.forName 支持（UnsupportedCharsetException）。
+        // 按置信度顺序尝试可支持的编码，全部失败时回退 UTF-8。
+        val matches = runCatching {
+            val cd = CharsetDetector()
+            cd.setText(bytes)
+            cd.detectAll().toList()
+        }.getOrDefault(emptyList())
+        for (match in matches) {
+            val decoded = runCatching { String(bytes, Charset.forName(match.name)) }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        return String(bytes, StandardCharsets.UTF_8)
     }
 
 }

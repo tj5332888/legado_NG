@@ -13,6 +13,17 @@ object ArchiveUtils {
 
     const val TEMP_FOLDER_NAME = "ArchiveTemp"
 
+    private val extractionLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    internal fun prepareCleanExtractionDir(targetDir: File) {
+        if (targetDir.exists()) {
+            require(targetDir.isDirectory) { "解压目标路径不是目录: $targetDir" }
+            targetDir.listFiles()?.forEach { it.deleteRecursively() }
+        } else {
+            targetDir.mkdirs()
+        }
+    }
+
     // 临时目录 下次启动自动删除
     val TEMP_PATH: String by lazy {
         appCtx.externalCache.getFile(TEMP_FOLDER_NAME).createFolderReplace().absolutePath
@@ -61,9 +72,15 @@ object ArchiveUtils {
         checkAchieve(name)
         val workPathFileDoc = getCacheFolderFileDoc(name, path)
         val workPath = workPathFileDoc.toString()
-
-        return archiveFileDoc.openReadPfd().getOrThrow().use {
-            LibArchiveUtils.unArchive(it, File(workPath), observer, filter)
+        val targetDir = File(workPath)
+        // 默认缓存目录按压缩包文件名 MD5 复用：同名不同内容的压缩包会共用目录。
+        // 清理旧残留文件并加目录级锁，避免串入上一次解压的残余文件或并发解压互相覆盖。
+        val lock = extractionLocks.computeIfAbsent(targetDir.canonicalPath) { Any() }
+        return synchronized(lock) {
+            prepareCleanExtractionDir(targetDir)
+            archiveFileDoc.openReadPfd().getOrThrow().use {
+                LibArchiveUtils.unArchive(it, targetDir, observer, filter)
+            }
         }
 
     }

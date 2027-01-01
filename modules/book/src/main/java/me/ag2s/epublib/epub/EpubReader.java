@@ -6,6 +6,7 @@ import androidx.annotation.NonNull;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -152,7 +153,10 @@ public class EpubReader {
 
     private Resource processPackageResource(String packageResourceHref, EpubBook book,
                                             Resources resources) {
-        Resource packageResource = resources.remove(packageResourceHref);
+        Resource packageResource = packageResourceHref != null ? resources.remove(packageResourceHref) : null;
+        if (packageResource == null) {
+            return null;
+        }
         try {
             PackageDocumentReader.read(packageResource, this, book, resources);
         } catch (Exception e) {
@@ -171,10 +175,18 @@ public class EpubReader {
         }
         try {
             Document document = ResourceUtil.getAsDocument(containerResource);
-            Element rootFileElement = (Element) ((Element) document
-                    .getDocumentElement().getElementsByTagName("rootfiles").item(0))
-                    .getElementsByTagName("rootfile").item(0);
-            result = rootFileElement.getAttribute("full-path");
+            Element rootFilesElement = firstElementByLocalOrTagName(document.getDocumentElement(), "rootfiles");
+            if (rootFilesElement != null) {
+                Element rootFileElement = firstElementByLocalOrTagName(rootFilesElement, "rootfile");
+                if (rootFileElement != null) {
+                    String fullPath = rootFileElement.getAttribute("full-path");
+                    if (StringUtil.isNotBlank(fullPath)) {
+                        int start = 0;
+                        while (start < fullPath.length() && fullPath.charAt(start) == '/') start++;
+                        result = fullPath.substring(start);
+                    }
+                }
+            }
         } catch (Exception e) {
             Log.e(TAG, e.getMessage(), e);
         }
@@ -182,6 +194,28 @@ public class EpubReader {
             result = defaultResult;
         }
         return result;
+    }
+
+    /** 兼容无命名空间前缀与带前缀（如 c:rootfiles / c:rootfile）的 container.xml 节点查询。 */
+    private static Element firstElementByLocalOrTagName(Element parent, String tagName) {
+        NodeList byNs = parent.getElementsByTagNameNS("*", tagName);
+        for (int i = 0; i < byNs.getLength(); i++) {
+            if (byNs.item(i) instanceof Element) return (Element) byNs.item(i);
+        }
+        NodeList byTag = parent.getElementsByTagName(tagName);
+        for (int i = 0; i < byTag.getLength(); i++) {
+            if (byTag.item(i) instanceof Element) return (Element) byTag.item(i);
+        }
+        // 兜底遍历子节点按 localName 匹配
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            org.w3c.dom.Node n = children.item(i);
+            if (n instanceof Element) {
+                Element el = (Element) n;
+                if (tagName.equals(el.getLocalName()) || tagName.equals(el.getTagName())) return el;
+            }
+        }
+        return null;
     }
 
     private void handleMimeType(EpubBook result, Resources resources) {

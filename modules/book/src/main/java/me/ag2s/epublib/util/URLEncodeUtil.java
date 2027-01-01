@@ -115,4 +115,57 @@ public class URLEncodeUtil {
         return encode(s, Charsets.UTF_8);
     }
 
+    /**
+     * 对 href 等路径做一次 UTF-8 百分号解码：保留字面 '+' 不转空格，非法 '%' 原样保留不抛异常。
+     */
+    public static String decode(String s) {
+        Objects.requireNonNull(s, "s");
+        StringBuilder out = new StringBuilder(s.length());
+        int i = 0;
+        while (i < s.length()) {
+            if (s.charAt(i) == '%' && i + 2 < s.length() && isHex(s.charAt(i + 1)) && isHex(s.charAt(i + 2))) {
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                while (i < s.length() && s.charAt(i) == '%'
+                        && i + 2 < s.length() && isHex(s.charAt(i + 1)) && isHex(s.charAt(i + 2))) {
+                    bytes.write(Integer.parseInt(s.substring(i + 1, i + 3), 16));
+                    i += 3;
+                }
+                out.append(new String(bytes.toByteArray(), Charsets.UTF_8));
+            } else {
+                out.append(s.charAt(i++));
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isHex(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    }
+
+    /**
+     * 编码 href 中非 URI 安全字符，但保留已有的合法 %XX 转义不二次编码（避免 %20 变成 %2520）。
+     */
+    public static String encodePreservingEscapes(String s) {
+        Objects.requireNonNull(s, "s");
+        StringBuilder out = new StringBuilder(s.length());
+        int i = 0;
+        int chunkStart = 0;
+        while (i < s.length()) {
+            if (s.charAt(i) == '%' && i + 2 < s.length() && isHex(s.charAt(i + 1)) && isHex(s.charAt(i + 2))) {
+                if (i > chunkStart) {
+                    out.append(encode(s.substring(chunkStart, i), Charsets.UTF_8));
+                }
+                out.append(s, i, i + 3);
+                i += 3;
+                chunkStart = i;
+            } else {
+                i++;
+            }
+        }
+        if (chunkStart < s.length()) {
+            out.append(encode(s.substring(chunkStart), Charsets.UTF_8));
+        }
+        return out.toString();
+    }
+
 }

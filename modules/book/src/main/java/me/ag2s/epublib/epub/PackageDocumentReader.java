@@ -50,14 +50,53 @@ public class PackageDocumentReader extends PackageDocumentBase {
     private static final Pattern namespaceRegex = Pattern.compile(" s?mlns=\"");
 
 
+    /**
+     * 字节级修复 OPF 里 ' smlns="' / ' mlns="' 的拼写错误为 ' xmlns="'（等价原正则 " s?mlns=\"" 的 ASCII 替换）。
+     * 非 ASCII 编码（如 UTF-16 字节间含 0x00）不会误匹配；无匹配时原样返回入参数组引用。
+     */
+    static byte[] fixPackageNamespaceBytes(byte[] data) {
+        if (data == null || data.length == 0) return data;
+        byte[] suffix = new byte[] {'m', 'l', 'n', 's', '=', '"'};
+        byte[] repl = new byte[] {' ', 'x', 'm', 'l', 'n', 's', '=', '"'};
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(data.length);
+        int i = 0;
+        boolean changed = false;
+        while (i < data.length) {
+            if (data[i] == (byte) ' ') {
+                int j = i + 1;
+                if (j < data.length && data[j] == (byte) 's') j++;
+                if (j + suffix.length <= data.length) {
+                    boolean match = true;
+                    for (int k = 0; k < suffix.length; k++) {
+                        if (data[j + k] != suffix[k]) { match = false; break; }
+                    }
+                    if (match) {
+                        out.write(repl, 0, repl.length);
+                        i = j + suffix.length;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+            out.write(data[i]);
+            i++;
+        }
+        return changed ? out.toByteArray() : data;
+    }
+
     public static void read(
             Resource packageResource, EpubReader epubReader, EpubBook book,
             Resources resources)
             throws SAXException, IOException {
-        /*掌上书苑有很多自制书OPF的nameSpace格式不标准，强制修复成正确的格式*/
-        String string = namespaceRegex.matcher(new String(packageResource.getData()))
-                .replaceAll(" xmlns=\"");
-        packageResource.setData(string.getBytes());
+        /*掌上书苑有很多自制书OPF的nameSpace格式不标准，强制修复成正确的格式。
+          注意只在字节层面替换纯 ASCII 的 " smlns=""/" mlns="" 序列：绝不能先按平台默认 UTF-8
+          new String(...).getBytes() 重编码整个文件，否则 UTF-16/GBK 编码的 OPF 的 BOM 与非 ASCII
+          字节会被 U+FFFD 替换彻底损坏。*/
+        byte[] rawData = packageResource.getData();
+        byte[] fixedData = fixPackageNamespaceBytes(rawData);
+        if (fixedData != rawData) {
+            packageResource.setData(fixedData);
+        }
 
         Document packageDocument = ResourceUtil.getAsDocument(packageResource);
         String packageHref = packageResource.getHref();
@@ -112,12 +151,8 @@ public class PackageDocumentReader extends PackageDocumentBase {
             String resolvedHref = resolvePath(packagePath, href);
             itemElement.setAttribute("href", resolvedHref);
             fixedElements.add(itemElement);
-            try {
-                href = URLDecoder.decode(resolvedHref, Constants.CHARACTER_ENCODING);
-            } catch (UnsupportedEncodingException e) {
-                Log.e(TAG, e.getMessage());
-            }
-            originItemHrefSet.add(href);
+            // resolvePath 已做过一次 UTF-8 百分号解码（保留 '+' 与 fragment 剥离），不要二次 decode
+            originItemHrefSet.add(resolvedHref);
         }
 
         //如果有图片资源未定义在 originItemElements ，则加入该图片信息得到 fixedElements 中
@@ -133,13 +168,8 @@ public class PackageDocumentReader extends PackageDocumentBase {
             }
             Element itemEl = packageDocument.createElement("item");
             itemEl.setAttribute("id", resource.getId());
-            try {
-                imageHref = URLEncoder.encode(imageHref, Constants.CHARACTER_ENCODING);
-            } catch (UnsupportedEncodingException e) {
-                Log.e(TAG, e.getMessage());
-                continue;
-            }
-            itemEl.setAttribute("href", imageHref.replace("+", "%20"));
+            // 内存 DOM 属性直接放原始 zip href 供 readManifest 查找，无需 form-urlencoded 编码
+            itemEl.setAttribute("href", imageHref);
             itemEl.setAttribute("media-type", currentMediaType.getName());
             fixedElements.add(itemEl);
         }
@@ -176,14 +206,9 @@ public class PackageDocumentReader extends PackageDocumentBase {
 //            Element itemElement = ;
             String id = DOMUtil
                     .getAttribute(itemElement, NAMESPACE_OPF, OPFAttributes.id);
+            // href 已在 ensureImageInfo/resolvePath 中完成解析与一次解码（保留 '+'、剥离 fragment），直接用
             String href = DOMUtil
                     .getAttribute(itemElement, NAMESPACE_OPF, OPFAttributes.href);
-
-            try {
-                href = URLDecoder.decode(href, Constants.CHARACTER_ENCODING);
-            } catch (UnsupportedEncodingException e) {
-                Log.e(TAG, e.getMessage());
-            }
             String mediaTypeName = DOMUtil
                     .getAttribute(itemElement, NAMESPACE_OPF, OPFAttributes.media_type);
             Resource resource = resources.remove(href);
@@ -471,13 +496,23 @@ public class PackageDocumentReader extends PackageDocumentBase {
     }
 
     private static String resolvePath(URI parentPath, String href) {
-        href = URLEncodeUtil.encode(href);
-        String resolved = parentPath.resolve(href).toString();
-        try {
-            return URLDecoder.decode(resolved, Constants.CHARACTER_ENCODING);
-        } catch (UnsupportedEncodingException e) {
-            throw new RuntimeException(e);
-        }
+        String ref = href == null ? "" : href.trim();
+        // zip 资源键不含查询串或 #fragment，先剥离再做相对路径解析
+        int cut = ref.length();
+        int q = ref.indexOf('?');
+        if (q >= 0) cut = Math.min(cut, q);
+        int h = ref.indexOf('#');
+        if (h >= 0) cut = Math.min(cut, h);
+        ref = ref.substring(0, cut);
+
+        // 保留已有合法 %XX 不重复编码、不转义 '+'；解析为 zip 相对路径后做一次 UTF-8 解码
+        String encoded = URLEncodeUtil.encodePreservingEscapes(ref);
+        String resolved = parentPath.resolve(encoded).toString();
+        String decoded = URLEncodeUtil.decode(resolved);
+        // zip 内条目键不带前导 '/'
+        int start = 0;
+        while (start < decoded.length() && decoded.charAt(start) == '/') start++;
+        return start == 0 ? decoded : decoded.substring(start);
     }
 
     /**

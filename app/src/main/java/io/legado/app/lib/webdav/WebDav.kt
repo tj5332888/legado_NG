@@ -18,6 +18,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -121,8 +122,9 @@ open class WebDav(
      */
     @Throws(WebDavException::class)
     suspend fun getWebDavFile(): WebDavFile? {
-        return propFindResponse(depth = 0, allowMissing = true)?.let {
-            parseBody(it).firstOrNull()
+        val targetUrl = httpUrl ?: return null
+        return propFindResponse(depth = 0, allowMissing = true)?.let { body ->
+            parseBody(body).firstOrNull { isRequestedDavTarget(it.path, targetUrl) }
         }
     }
 
@@ -174,6 +176,20 @@ open class WebDav(
             checkResult(response)
             response.body.text()
         }
+    }
+
+    /**
+     * 判断 Depth:0 响应中的某个条目是否就是请求目标自身（与 listFiles 排除目标项的 URL 比较规则一致：
+     * scheme/规范化 host/port 相同且去尾部空段后的 pathSegments 相等，同时容忍 href 百分号编码与尾斜杠差异）。
+     */
+    private fun isRequestedDavTarget(entryUrl: String, targetUrl: String): Boolean {
+        val requested = targetUrl.toHttpUrlOrNull() ?: return false
+        val candidate = entryUrl.toHttpUrlOrNull() ?: return false
+        return candidate.scheme == requested.scheme &&
+            candidate.host.equals(requested.host, ignoreCase = true) &&
+            candidate.port == requested.port &&
+            candidate.pathSegments.dropLastWhile(String::isEmpty) ==
+                requested.pathSegments.dropLastWhile(String::isEmpty)
     }
 
     /**
@@ -234,9 +250,12 @@ open class WebDav(
                 val requestBody = EXISTS.toRequestBody("application/xml".toMediaType())
                 method("PROPFIND", requestBody)
             }.use { response ->
-                // 目标不存在时 WebDAV 服务器常返回外层 HTTP 207 而内部 propstat 为 404——只看外层 isSuccessful
-                // 会误判目录已存在导致 makeAsDir 跳过 MKCOL。解析内部条目（仅收 200 propstat 且有 href）验证。
-                response.isSuccessful && parseWebDavEntries(response.body.string()).isNotEmpty()
+                // 目标不存在时 WebDAV 服务器常返回外层 HTTP 207 而内部 propstat 为 404/403——只看外层 isSuccessful
+                // 会误判目录已存在导致 makeAsDir 跳过 MKCOL。且 parseWebDavEntries 会跳过无 200 属性组的目标项，
+                // 必须再按 URL 匹配目标自身 href，不能被同一 Multi-Status 里附带的 200 子项顶替。
+                response.isSuccessful && parseWebDavEntries(response.body.string()).any {
+                    isRequestedDavTarget(NetworkUtils.getAbsoluteURL(url, it.href), url)
+                }
             }
         }.onFailure {
             currentCoroutineContext().ensureActive()

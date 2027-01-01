@@ -67,81 +67,61 @@ object UrlUtil {
         url: URL,
         headerMap: Map<String, String>? = null
     ): String? {
-        // HEAD方式获取链接响应头信息
+        // HEAD方式获取链接响应头信息；finally 中确保断开 HttpURLConnection 避免连接泄漏
         val conn: HttpURLConnection = url.openConnection() as HttpURLConnection
-        conn.requestMethod = "HEAD"
-        // 下载链接可能还需要header才能成功访问
-        headerMap?.forEach { (key, value) ->
-            conn.setRequestProperty(key, value)
-        }
-        // 禁止重定向 否则获取不到响应头返回的Location
-        conn.instanceFollowRedirects = false
-        conn.connect()
-
-        if (AppConfig.recordLog || BuildConfig.DEBUG) {
-            val headers = conn.headerFields
-            val headersString = buildString {
-                headers.forEach { (key, value) ->
-                   value.forEach {
-                       append(key)
-                       append(": ")
-                       append(it)
-                       append("\n")
-                   }
-               }
+        try {
+            conn.requestMethod = "HEAD"
+            // 下载链接可能还需要header才能成功访问
+            headerMap?.forEach { (key, value) ->
+                conn.setRequestProperty(key, value)
             }
-            AppLog.put("$url response header:\n$headersString")
-        }
+            // 禁止重定向 否则获取不到响应头返回的Location
+            conn.instanceFollowRedirects = false
+            conn.connect()
 
-        // val fileSize = conn.getContentLengthLong() / 1024
-        /** Content-Disposition 存在三种情况 文件名应该用引号 有些用空格
-         * filename="filename"
-         * filename*="charset''filename"
-         */
-        val raw: String? = conn.getHeaderField("Content-Disposition")
-        // Location跳转到实际链接
-        val redirectUrl: String? = conn.getHeaderField("Location")
-
-        return if (raw != null) {
-            val fileNames = raw.split(semicolonRegex).filter { it.contains("filename") }
-            val names = hashSetOf<String>()
-            fileNames.forEach {
-                val fileName = it.substringAfter("=")
-                    .trim()
-                    .replace("^\"".toRegex(), "")
-                    .replace("\"$".toRegex(), "")
-                if (it.contains("filename*")) {
-                    val data = fileName.split("''")
-                    names.add(URLDecoder.decode(data[1], data[0]))
-                } else {
-                    names.add(fileName)
-                    /* 好像不用这样
-                    names.add(
-                            String(
-                            fileName.toByteArray(StandardCharsets.ISO_8859_1),
-                            StandardCharsets.UTF_8
-                        )
-                    )
-                    */
+            if (AppConfig.recordLog || BuildConfig.DEBUG) {
+                val headers = conn.headerFields
+                val headersString = buildString {
+                    headers.forEach { (key, value) ->
+                        value.forEach {
+                            append(key)
+                            append(": ")
+                            append(it)
+                            append("\n")
+                        }
+                    }
                 }
-           }
-           names.firstOrNull()
-        } else if (redirectUrl != null) {
-            val newUrl= URL(URLDecoder.decode(redirectUrl, "UTF-8"))
-            getFileNameFromPath(newUrl)
-        } else {
+                AppLog.put("$url response header:\n$headersString")
+            }
+
+            val raw: String? = conn.getHeaderField("Content-Disposition")
+            val redirectUrl: String? = conn.getHeaderField("Location")
+
+            if (raw != null) {
+                parseContentDispositionFilename(raw)?.let { return it }
+            }
+            if (redirectUrl != null) {
+                // 用 URL(url, redirectUrl) 解析相对 Location，不对整段 URL 跑 URLDecoder（避免把 + 变空格或解开 %2F）
+                val newUrl = runCatching { URL(url, redirectUrl.trim()) }.getOrNull()
+                if (newUrl != null) return getFileNameFromPath(newUrl)
+            }
             AppLog.put("Cannot obtain URL file name, enable recordLog for response header")
-            null
+            return null
+        } finally {
+            runCatching { conn.disconnect() }
         }
     }
-    
+
     private fun getFileNameFromPath(fileUrl: URL): String? {
         val path = fileUrl.path ?: return null
         val suffix = getSuffix(path, "")
         return if (
-           suffix != "" && !unExpectFileSuffixs.contains(suffix)
+            suffix != "" && !unExpectFileSuffixs.contains(suffix)
         ) {
-            path.substringAfterLast("/")
+            // URL 路径里的文件名段需做百分号解码（路径中的 + 是字面加号而非空格，不能用 URLDecoder 直接转）
+            decodePercentBytes(path.substringAfterLast("/"), Charsets.UTF_8)
+                .trim()
+                .takeIf { it.isNotBlank() && it != "." && it != ".." }
         } else {
             AppLog.put("getFileNameFromPath: Unexpected file suffix: $suffix")
             null
@@ -168,4 +148,89 @@ object UrlUtil {
         }
     }
 
+
+    /**
+     * 按 RFC 5987 / RFC 6266 解析 Content-Disposition 的文件名：
+     * - 引号内分号不作为参数分隔符；
+     * - 优先使用 filename*=charset'lang'... 解码后的 UTF-8 名称，缺失或解析失败回退 filename=；
+     * - 剥离任何目录路径分量，防止服务端返回 ../ 路径穿越文件名。
+     */
+    internal fun parseContentDispositionFilename(raw: String): String? {
+        var starName: String? = null
+        var plainName: String? = null
+
+        for (param in splitHeaderParams(raw)) {
+            val eq = param.indexOf('=')
+            if (eq <= 0) continue
+            val key = param.substring(0, eq).trim().lowercase()
+            if (key != "filename" && key != "filename*") continue
+            val value = unquoteHeaderValue(param.substring(eq + 1).trim())
+            if (key == "filename*") {
+                val q1 = value.indexOf('\'')
+                val q2 = if (q1 >= 0) value.indexOf('\'', q1 + 1) else -1
+                if (q1 > 0 && q2 > q1) { // q2 == q1 + 1 时语言标签为空（如 UTF-8''...），同样合法
+                    val charsetName = value.substring(0, q1).trim()
+                    val charset = runCatching { java.nio.charset.Charset.forName(charsetName) }
+                        .getOrDefault(Charsets.UTF_8)
+                    val decoded = decodePercentBytes(value.substring(q2 + 1), charset).trim()
+                    if (decoded.isNotBlank()) starName = decoded
+                }
+            } else {
+                val trimmed = value.trim()
+                if (trimmed.isNotBlank()) plainName = decodePercentBytes(trimmed, Charsets.UTF_8).trim()
+            }
+        }
+
+        val chosen = (starName ?: plainName) ?: return null
+        val clean = chosen.replace('\\', '/').substringAfterLast('/').trim()
+        return clean.takeIf { it.isNotBlank() && it != "." && it != ".." }
+    }
+
+    private fun splitHeaderParams(header: String): List<String> {
+        val parts = ArrayList<String>()
+        val sb = StringBuilder()
+        var inQuotes = false
+        var escaped = false
+        for (ch in header) {
+            when {
+                escaped -> { sb.append(ch); escaped = false }
+                ch == '\\' && inQuotes -> { sb.append(ch); escaped = true }
+                ch == '"' -> { sb.append(ch); inQuotes = !inQuotes }
+                ch == ';' && !inQuotes -> { parts.add(sb.toString()); sb.setLength(0) }
+                else -> sb.append(ch)
+            }
+        }
+        if (sb.isNotEmpty()) parts.add(sb.toString())
+        return parts
+    }
+
+    private fun unquoteHeaderValue(v: String): String {
+        if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) {
+            val inner = v.substring(1, v.length - 1)
+            return inner.replace("\\\"", "\"").replace("\\\\", "\\")
+        }
+        return v
+    }
+
+    internal fun decodePercentBytes(text: String, charset: java.nio.charset.Charset): String {
+        if (!text.contains('%')) return text
+        val out = java.io.ByteArrayOutputStream(text.length)
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        var i = 0
+        while (i < bytes.size) {
+            val b = bytes[i].toInt() and 0xFF
+            if (b == '%'.code && i + 2 < bytes.size) {
+                val hi = Character.digit(bytes[i + 1].toInt().toChar(), 16)
+                val lo = Character.digit(bytes[i + 2].toInt().toChar(), 16)
+                if (hi >= 0 && lo >= 0) {
+                    out.write((hi shl 4) or lo)
+                    i += 3
+                    continue
+                }
+            }
+            out.write(b)
+            i++
+        }
+        return String(out.toByteArray(), charset)
+    }
 }

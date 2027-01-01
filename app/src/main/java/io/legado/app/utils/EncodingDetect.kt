@@ -80,13 +80,11 @@ object EncodingDetect {
         try {
             file.inputStream().buffered().use {
                 while (pos < byteArray.size) {
-                    val n = it.read(byteArray, pos, 1)
-                    if (n == -1) {
+                    val n = it.read(byteArray, pos, byteArray.size - pos)
+                    if (n <= 0) {
                         break
                     }
-                    if (byteArray[pos] < 0) {
-                        pos++
-                    }
+                    pos += n
                 }
             }
         } catch (e: Exception) {

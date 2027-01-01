@@ -194,7 +194,7 @@ public class Resource implements Serializable {
      * @return the size.
      */
     public long getSize() {
-        return data.length;
+        return data != null ? data.length : 0L;
     }
 
     /**
@@ -276,15 +276,28 @@ public class Resource implements Serializable {
      * @throws IOException IOException
      */
     public Reader getReader() throws IOException {
-        return new XmlStreamReader(new ByteArrayInputStream(getData()),
-                getInputEncoding());
+        String contentType = getInputEncoding();
+        // XmlStreamReader(InputStream, String) 第二参数按 HTTP Content-Type 解析 charset= 参数：
+        // 若 inputEncoding 是 "GBK" 这类裸编码名（ResourcesLoader 正是 setInputEncoding(defaultHtmlEncoding)），
+        // 原代码直接传入会因没有 charset= 而落入 UTF-8 兜底，导致非 UTF-8 无 XML prolog 的正文乱码。
+        if (contentType != null && contentType.indexOf(';') < 0
+                && contentType.indexOf('=') < 0 && contentType.indexOf('/') < 0
+                && !contentType.trim().isEmpty()) {
+            contentType = "application/xml; charset=\"" + contentType.trim() + "\"";
+        }
+        byte[] bytes = getData();
+        if (bytes == null) {
+            bytes = new byte[0];
+        }
+        return new XmlStreamReader(new ByteArrayInputStream(bytes), contentType);
     }
 
     /**
      * Gets the hashCode of the Resource's href.
      */
     public int hashCode() {
-        return href.hashCode();
+        // href 在 Resources.add 自动分配前允许为 null：未分配时用实例身份哈希，与下方 equals 的身份回退保持一致
+        return href != null ? href.hashCode() : super.hashCode();
     }
 
     /**
@@ -293,10 +306,15 @@ public class Resource implements Serializable {
      * @return whether the given resourceObject is a resource and whether its href is equal to this one.
      */
     public boolean equals(Object resourceObject) {
+        if (this == resourceObject) {
+            return true;
+        }
         if (!(resourceObject instanceof Resource)) {
             return false;
         }
-        return href.equals(((Resource) resourceObject).getHref());
+        Resource other = (Resource) resourceObject;
+        return href != null ? href.equals(other.getHref())
+                : (other.getHref() == null && super.equals(other));
     }
 
     /**

@@ -72,8 +72,11 @@ object RssParserByRule {
             val ruleLink = analyzeRule.splitSourceRule(rssSource.ruleLink)
             val variable = ruleData.getVariable()
             for ((index, item) in collections.withIndex()) {
+                // 相对封面图应按当前 feed 文档的真实地址（重定向后 redirectUrl，空则回退 sortUrl）解析，
+                // 而非书源配置标识 sourceUrl（两者域名/目录不同或含变量时旧逻辑会拼错图片绝对地址）
+                val feedBaseUrl = redirectUrl.ifBlank { sortUrl }
                 getItem(
-                    sourceUrl, item, analyzeRule, variable,rssSource.type, index == 0,
+                    sourceUrl, feedBaseUrl, item, analyzeRule, variable, rssSource.type, index == 0,
                     ruleTitle, rulePubDate, ruleDescription, ruleImage, ruleLink
                 )?.let {
                     it.sort = sortName
@@ -90,6 +93,7 @@ object RssParserByRule {
 
     private fun getItem(
         sourceUrl: String,
+        feedBaseUrl: String,
         item: Any,
         analyzeRule: AnalyzeRule,
         variable: String?,
@@ -122,7 +126,7 @@ object RssParserByRule {
         try {
             analyzeRule.getString(ruleImage).let {
                 if (it.isNotEmpty()) {
-                    rssArticle.image = NetworkUtils.getAbsoluteURL(sourceUrl, it)
+                    rssArticle.image = NetworkUtils.getAbsoluteURL(feedBaseUrl, it)
                 }
             }
             Debug.log(sourceUrl, "└${rssArticle.image ?: ""}", log)

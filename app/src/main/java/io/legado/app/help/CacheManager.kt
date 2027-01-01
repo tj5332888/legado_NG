@@ -35,7 +35,7 @@ object AppCacheManager {
     internal fun clearSourceVariables(matches: (String) -> Boolean) {
         memoryLruCache.snapshot().keys.forEach {
             if (matches(it)) {
-                memoryLruCache.remove(it)
+                CacheManager.deleteMemory(it)
             }
         }
     }
@@ -47,18 +47,25 @@ object AppCacheManager {
 @Suppress("unused")
 object CacheManager {
 
+    private val memoryDeadlines = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     /**
      * saveTime 单位为秒
      */
     @JvmOverloads
     fun put(key: String, value: Any, saveTime: Int = 0) {
+        // 先用 Long 计算乘法，避免 30 天（2,592,000 秒）等 TTL 在 Int * 1000 时溢出为负数导致写库即过期
         val deadline =
-            if (saveTime == 0) 0 else System.currentTimeMillis() + saveTime * 1000
+            if (saveTime == 0) 0 else System.currentTimeMillis() + saveTime.toLong() * 1000L
         when (value) {
-            is ByteArray -> ACache.get().put(key, value, saveTime)
+            is ByteArray -> {
+                deleteMemory(key)
+                ACache.get().put(key, value, saveTime)
+            }
             else -> {
                 val valueStr = value.toString()
-                putMemory(key, valueStr)
+                memoryLruCache.put(key, valueStr)
+                memoryDeadlines[key] = deadline
                 val cache = Cache(key, valueStr, deadline)
                 appDb.cacheDao.insert(cache)
             }
@@ -67,6 +74,8 @@ object CacheManager {
 
     fun putMemory(key: String, value: Any) {
         memoryLruCache.put(key, value)
+        // 纯内存缓存接口写入的键不带 saveTime 语义，清除可能残留的 TTL 记录
+        memoryDeadlines.remove(key)
     }
 
     //从内存中获取数据 使用lruCache
@@ -76,6 +85,7 @@ object CacheManager {
 
     fun deleteMemory(key: String) {
         memoryLruCache.remove(key)
+        memoryDeadlines.remove(key)
     }
 
     internal fun deleteMemoryByPrefix(prefix: String) {
@@ -92,13 +102,20 @@ object CacheManager {
     }
 
     fun get(key: String): String? {
-        getFromMemory(key)?.let {
-            if (it is String) return it
+        val now = System.currentTimeMillis()
+        getFromMemory(key)?.let { cached ->
+            if (cached is String) {
+                val dl = memoryDeadlines[key] ?: 0L
+                if (dl == 0L || dl > now) return cached
+                // 内存条目已过期：清除内存项，继续回落检查数据库（磁盘条目同样按 deadline 判断）
+                deleteMemory(key)
+            }
         }
         val cache = appDb.cacheDao.get(key)
-        if (cache != null && (cache.deadline == 0L || cache.deadline > System.currentTimeMillis())) {
+        if (cache != null && (cache.deadline == 0L || cache.deadline > now)) {
             return cache.value?.also {
-                putMemory(key, it)
+                memoryLruCache.put(key, it)
+                memoryDeadlines[key] = cache.deadline
             }
         }
         return null
@@ -172,15 +189,15 @@ object WebCacheManager {
     }
     @JavascriptInterface
     fun putMemory(key: String, value: String) {
-        memoryLruCache.put(key, value)
+        CacheManager.putMemory(key, value)
     }
     @JavascriptInterface
     fun getFromMemory(key: String): String? {
-        return memoryLruCache[key]?.toString()
+        return CacheManager.getFromMemory(key)?.toString()
     }
     @JavascriptInterface
     fun deleteMemory(key: String) {
-        memoryLruCache.remove(key)
+        CacheManager.deleteMemory(key)
     }
     @JavascriptInterface
     fun get(key: String): String? {

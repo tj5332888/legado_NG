@@ -265,8 +265,10 @@ data class TextPage(
      * @return 字符在本页位置
      */
     fun getPosByLineColumn(lineIndex: Int, columnIndex: Int): Int {
+        // 空页或越界 lineIndex/columnIndex（选区/触摸落在行外）安全夹紧，避免 textLines[-1]、columns[index] 越界崩溃
+        if (textLines.isEmpty()) return 0
         var length = 0
-        val maxIndex = min(lineIndex, lineSize - 1)
+        val maxIndex = lineIndex.coerceIn(0, lineSize - 1)
         for (index in 0 until maxIndex) {
             length += textLines[index].charSize
             if (textLines[index].isParagraphEnd) {
@@ -274,7 +276,8 @@ data class TextPage(
             }
         }
         val columns = textLines[maxIndex].columns
-        for (index in 0 until columnIndex) {
+        val safeColumnEnd = columnIndex.coerceIn(0, columns.size)
+        for (index in 0 until safeColumnEnd) {
             val column = columns[index]
             if (column is TextBaseColumn) {
                 length += column.charData.length

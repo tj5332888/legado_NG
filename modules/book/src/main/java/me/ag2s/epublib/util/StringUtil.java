@@ -25,28 +25,43 @@ public class StringUtil {
      * @return the normalized path
      */
     public static String collapsePathDots(String path) {
-        String[] stringParts = path.split("/");
-        List<String> parts = new ArrayList<>(Arrays.asList(stringParts));
-        for (int i = 0; i < parts.size() - 1; i++) {
-            String currentDir = parts.get(i);
-            if (currentDir.length() == 0 || currentDir.equals(".")) {
-                parts.remove(i);
-                i--;
-            } else if (currentDir.equals("..")) {
-                parts.remove(i - 1);
-                parts.remove(i - 1);
-                i -= 2;
+        if (path == null || path.isEmpty()) {
+            return path;
+        }
+        // 栈式归一化（替代原先按索引 remove(i-1) 的写法——原写法遇到开头 "../" 会 parts.remove(-1) 越界，
+        // 连续多个 ".." 或末尾 ".." 也会越界或漏处理）
+        boolean absolute = path.startsWith("/");
+        boolean trailingSlash = path.endsWith("/");
+        String[] segments = path.split("/", -1);
+        List<String> stack = new ArrayList<>();
+        for (String seg : segments) {
+            if (seg.isEmpty() || seg.equals(".")) {
+                continue;
             }
+            if (seg.equals("..")) {
+                if (!stack.isEmpty() && !stack.get(stack.size() - 1).equals("..")) {
+                    stack.remove(stack.size() - 1);
+                } else if (!absolute) {
+                    // 相对路径开头的 .. 无法在当前层级继续上溯时保留 ".."，不抛异常
+                    stack.add("..");
+                }
+                // 绝对路径（以 / 开头）到达根后再多的 .. 直接忽略（不越过根目录）
+                continue;
+            }
+            stack.add(seg);
         }
         StringBuilder result = new StringBuilder();
-        if (path.startsWith("/")) {
+        if (absolute) {
             result.append('/');
         }
-        for (int i = 0; i < parts.size(); i++) {
-            result.append(parts.get(i));
-            if (i < (parts.size() - 1)) {
+        for (int i = 0; i < stack.size(); i++) {
+            if (i > 0) {
                 result.append('/');
             }
+            result.append(stack.get(i));
+        }
+        if (trailingSlash && !stack.isEmpty() && result.charAt(result.length() - 1) != '/') {
+            result.append('/');
         }
         return result.toString();
     }

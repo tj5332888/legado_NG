@@ -98,22 +98,17 @@ public class PackageDocumentWriter extends PackageDocumentBase {
             throws IllegalArgumentException, IllegalStateException, IOException {
         serializer.startTag(NAMESPACE_OPF, OPFTags.manifest);
 
-        serializer.startTag(NAMESPACE_OPF, OPFTags.item);
-
-        //For EPUB3
-        if (book.isEpub3()) {
-            serializer.attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.properties, NCXDocumentV3.V3_NCX_PROPERTIES);
-            serializer.attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.id, NCXDocumentV3.NCX_ITEM_ID);
-            serializer.attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.href, NCXDocumentV3.DEFAULT_NCX_HREF);
-            serializer.attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.media_type, NCXDocumentV3.V3_NCX_MEDIATYPE.getName());
-        } else {
+        // EPUB3 的 tocResource（properties="nav"）已由 initTOCResource 加入 book.getResources()，
+        // 原先 EPUB3 分支硬编码先写一个 htmltoc item、下方循环又写一遍 tocResource，产生重复 manifest id。
+        // EPUB3 统一交由下方资源循环写出（配合 writeItem 输出 properties），此处只保留 EPUB2 NCX 项。
+        if (!book.isEpub3()) {
+            serializer.startTag(NAMESPACE_OPF, OPFTags.item);
             serializer.attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.id,
                     epubWriter.getNcxId());
             serializer.attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.href, epubWriter.getNcxHref());
             serializer.attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.media_type, epubWriter.getNcxMediaType());
+            serializer.endTag(NAMESPACE_OPF, OPFTags.item);
         }
-
-        serializer.endTag(NAMESPACE_OPF, OPFTags.item);
 
 //		writeCoverResources(book, serializer);
 
@@ -171,6 +166,10 @@ public class PackageDocumentWriter extends PackageDocumentBase {
         serializer
                 .attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.media_type,
                         resource.getMediaType().getName());
+        if (StringUtil.isNotBlank(resource.getProperties())) {
+            serializer.attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, OPFAttributes.properties,
+                    resource.getProperties());
+        }
         serializer.endTag(NAMESPACE_OPF, OPFTags.item);
     }
 

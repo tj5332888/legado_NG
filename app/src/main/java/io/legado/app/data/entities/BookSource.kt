@@ -205,11 +205,13 @@ data class BookSource(
     }
 
     fun removeErrorComment() {
+        // addErrorComment 用 "\n\n" 分隔错误块与用户备注，移除错误块后必须按原 "\n\n" 拼回，
+        // 否则无错误调用时也会把用户备注里的空行全部压成单换行（CheckSourceService 每次校验都会调用）。
         bookSourceComment = bookSourceComment
             ?.split("\n\n")
             ?.filterNot {
                 it.startsWith("// Error: ")
-            }?.joinToString("\n")
+            }?.joinToString("\n\n")
     }
 
     fun addErrorComment(e: Throwable) {

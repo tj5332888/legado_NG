@@ -14,22 +14,22 @@ class AsymmetricCrypto(algorithm: String) : HutoolAsymmetricCrypto(algorithm) {
     @Suppress("MemberVisibilityCanBePrivate")
     fun setPrivateKey(key: ByteArray): AsymmetricCrypto {
         setPrivateKey(
-            KeyUtil.generatePrivateKey(this.algorithm, key)
+            KeyUtil.generatePrivateKey(this.algorithm, KeyDecoder.fromBytes(key))
         )
         return this
     }
 
-    fun setPrivateKey(key: String): AsymmetricCrypto = setPrivateKey(key.encodeToByteArray())
+    fun setPrivateKey(key: String): AsymmetricCrypto = setPrivateKey(KeyDecoder.fromString(key))
 
     @Suppress("MemberVisibilityCanBePrivate")
     fun setPublicKey(key: ByteArray): AsymmetricCrypto {
         setPublicKey(
-            KeyUtil.generatePublicKey(this.algorithm, key)
+            KeyUtil.generatePublicKey(this.algorithm, KeyDecoder.fromBytes(key))
         )
         return this
     }
 
-    fun setPublicKey(key: String): AsymmetricCrypto = setPublicKey(key.encodeToByteArray())
+    fun setPublicKey(key: String): AsymmetricCrypto = setPublicKey(KeyDecoder.fromString(key))
 
     private fun getKeyType(usePublicKey: Boolean? = true): KeyType {
         return when (usePublicKey) {

@@ -15,6 +15,17 @@ import io.legado.app.utils.MD5Utils
  * js加解密扩展类, 在js中通过java变量调用
  * 添加方法，请更新文档/legado/app/src/main/assets/help/JsHelp.md
  */
+private fun decodeAesKey(text: String): ByteArray {
+    val decoded = runCatching { Base64.decode(text, Base64.NO_WRAP) }.getOrNull()
+    return if (decoded != null && decoded.size in setOf(16, 24, 32)) decoded else text.encodeToByteArray()
+}
+
+private fun decodeBlockIv(text: String, blockSize: Int): ByteArray {
+    if (text.isEmpty()) return ByteArray(0)
+    val decoded = runCatching { Base64.decode(text, Base64.NO_WRAP) }.getOrNull()
+    return if (decoded != null && decoded.size == blockSize) decoded else text.encodeToByteArray()
+}
+
 @Suppress("unused")
 interface JsEncodeUtils {
 
@@ -151,8 +162,8 @@ interface JsEncodeUtils {
     ): String? {
         return createSymmetricCrypto(
             "AES/${mode}/${padding}",
-            Base64.decode(key, Base64.NO_WRAP),
-            Base64.decode(iv, Base64.NO_WRAP)
+            decodeAesKey(key),
+            decodeBlockIv(iv, 16)
         ).decryptStr(data)
     }
 
@@ -217,13 +228,13 @@ interface JsEncodeUtils {
      */
     @Deprecated(
         "过于繁琐弃用,但是web需要调用",
-        ReplaceWith("createSymmetricCrypto(transformation, key, iv).decryptStr(data)")
+        ReplaceWith("createSymmetricCrypto(transformation, key, iv).encryptBase64(data)")
     )
     @JavascriptInterface
     fun aesEncodeToString(
         data: String, key: String, transformation: String, iv: String
     ): String? {
-        return createSymmetricCrypto(transformation, key, iv).decryptStr(data)
+        return createSymmetricCrypto(transformation, key, iv).encryptBase64(data)
     }
 
     /**
@@ -284,7 +295,7 @@ interface JsEncodeUtils {
         padding: String,
         iv: String
     ): String? {
-        return createSymmetricCrypto("AES/${mode}/${padding}", key, iv).encryptBase64(data)
+        return createSymmetricCrypto("AES/${mode}/${padding}", decodeAesKey(key), decodeBlockIv(iv, 16)).encryptBase64(data)
     }
 
     /////DES
@@ -312,13 +323,13 @@ interface JsEncodeUtils {
 
     @Deprecated(
         "过于繁琐弃用,但是web需要调用",
-        ReplaceWith("createSymmetricCrypto(transformation, key, iv).encrypt(data)")
+        ReplaceWith("createSymmetricCrypto(transformation, key, iv).encryptBase64(data)")
     )
     @JavascriptInterface
     fun desEncodeToString(
         data: String, key: String, transformation: String, iv: String
     ): String? {
-        return String(createSymmetricCrypto(transformation, key, iv).encrypt(data))
+        return createSymmetricCrypto(transformation, key, iv).encryptBase64(data)
     }
 
     @Deprecated(
@@ -383,7 +394,7 @@ interface JsEncodeUtils {
         return createSymmetricCrypto(
             "DESede/${mode}/${padding}",
             Base64.decode(key, Base64.NO_WRAP),
-            iv.encodeToByteArray()
+            decodeBlockIv(iv, 8)
         ).decryptStr(data)
     }
 
@@ -439,7 +450,7 @@ interface JsEncodeUtils {
         return createSymmetricCrypto(
             "DESede/${mode}/${padding}",
             Base64.decode(key, Base64.NO_WRAP),
-            iv.encodeToByteArray()
+            decodeBlockIv(iv, 8)
         ).encryptBase64(data)
     }
 

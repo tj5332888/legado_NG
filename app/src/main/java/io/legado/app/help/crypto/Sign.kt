@@ -9,18 +9,18 @@ import cn.hutool.crypto.asymmetric.Sign as HutoolSign
 class Sign(algorithm: String): HutoolSign(algorithm) {
 
     fun setPrivateKey(key: ByteArray): Sign {
-        setPrivateKey(KeyUtil.generatePrivateKey(algorithm, key))
+        setPrivateKey(KeyUtil.generatePrivateKey(algorithm, KeyDecoder.fromBytes(key)))
         return this
     }
 
-    fun setPrivateKey(key: String): Sign = setPrivateKey(key.encodeToByteArray())
+    fun setPrivateKey(key: String): Sign = setPrivateKey(KeyDecoder.fromString(key))
 
     fun setPublicKey(key: ByteArray): Sign {
-        setPublicKey(KeyUtil.generatePublicKey(algorithm, key))
+        setPublicKey(KeyUtil.generatePublicKey(algorithm, KeyDecoder.fromBytes(key)))
         return this
     }
 
-    fun setPublicKey(key: String): Sign = setPublicKey(key.encodeToByteArray())
+    fun setPublicKey(key: String): Sign = setPublicKey(KeyDecoder.fromString(key))
 
 }
 

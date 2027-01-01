@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `65381f495` | 修复正文净化 `ContentProcessor` 缓存池并发安全与键碰撞问题（净化业务逻辑本身不变）：① `processors` 原为普通 `HashMap`，后台多线程并发 `get()` 写入与前台改替换规则/MCP 触发 `upReplaceRules()` 遍历并发时存在 `ConcurrentModificationException` 与桶结构竞争——改 `ConcurrentHashMap` 弱一致遍历并顺带原子清理已被 GC 的空引用；② 缓存键原先裸拼接 `bookName + bookOrigin`，不同书如 `("ab","c")` 与 `("a","bc")` 拼成同一字符串 `"abc"` 导致共用同一实例和净化规则快照（书 B 套用书 A 的净化规则，基线实测 `assertNotSame` 失败）——改为 `Pair(bookName, bookOrigin)` 强类型键并用无锁 CAS（`putIfAbsent`/`replace`）循环实现原子共享，实例构造读库在锁外执行。新增 Room 测试 2 条全部通过 |
 | `d6d1ee9a9` | 修复颜色工具与简繁词典初始化缺陷：① `ColorUtils.argb(r,g,b)` 把 `Byte.MAX_VALUE`（有符号字节最大 **127** 而非 255）当默认不透明 alpha，生成颜色全是半透明 alpha=127——改 `argb(255, ...)`（旧基线实测 `expected:<255> but was:<127>`），`adjustAlpha` 同步夹取 [0,255]；② `shiftColor` 的 HSV 亮度 `hsv[2] *= by` 未夹取 [0,1]，白色乘 1.1/1.5 后超色域导致部分平台 RGB 通道溢出变暗，改 `coerceIn(0f,1f)`（基线失败复现）；③ `ChineseUtils` 的 `t2s` 排除词典一次性初始化 `fixed` 无 `@Volatile` 且先置 `true` 后 `loadExcludeDict`——多章并发简繁转换可能跳过词典加载或并发改 Trie——改 `@Volatile` + `synchronized` 双重检查并在 `loadExcludeDict` 完成后再置 `true`；④ `DocumentUtils` 子目录遍历跳过空白目录名。新增测试 3 条全部通过 |
 | `bc54a99ec` | 修复三个基础工具小函数缺陷（旧基线 3/3 全败复现）：① `InputStream.isJson()`（`FileAssociationViewModel` 判断导入文件是否书源 JSON）原读 `ByteArray(128)` 后转 String 把尾部未读满的 `0x00` NUL 留在串里（`trim()` 不剥 NUL），又用 `available()-128` 负偏移 skip 且不清理数组二次读 EOF 把旧内容再拼一遍导致尾部非 `}`——改为 O(1) 内存流式首尾非空白字节扫描（跳过 UTF-8 BOM 与 JSON 空白，只验 `{`...`}` / `[`...`]` 配对），短至几字节或数 MB 大 JSON、短读流都精确；② `ByteArray.indexOf(pattern)` KMP 对空模式访问 `pattern[0]` 越界——空模式返回起始下标并加区间越界保护；③ `ConvertUtils.formatFileSize` 用 `log10` 浮点算级数使 1MB 精度截断成 `digitGroups=1` 显示 `"1,024 kb"`，且 PB 级超 `units` 5 格数组越界——改整数循环除 1024 判级并扩 `"P"` 档。新增纯 JVM 测试 3 条全部通过 |
 | `30a8ea752` | 修复 WebView `removeCookie` 扩展与 `NetworkUtils.getBaseUrl`：① `CookieManagerExtensions.removeCookie` 原来忽略接收者且把不带 `http(s)://` 的裸域名传给 WebView `CookieManager.getCookie`/`setCookie`（后者要求带 scheme 的完整 URL 导致几乎清不到 Cookie），且过期属性漏 `Path=/` 与 `Domain` 域作用域——改为使用接收者 `this`，新增纯函数 `cookieRemovalTargets` 生成全部带 scheme 的完整 URL 目标，同时尝试 host-only 与 `Domain=...` 两种 `Path=/` 1970 过期写入并 `flush()`，对 `:`/`/` 严格过滤杜绝双 scheme 畸形地址；② `getBaseUrl` 写死 `indexOf("/", 9)`（`http://` 仅 7 字符），`http://a/x` 短主机斜杠在索引 8 被跳过返回原串（基线复现），改按 scheme 长度 7/8 定位斜杠。新增测试 2 条全部通过 |
@@ -142,6 +143,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `d6d1ee9a9` 构建）：versionName `3.27.010113`，versionCode `28248`，
-  文件名 `legado-ng-feature-release-3.27.010113-vc28248.apk`，
-  APK SHA-256 `75417FD90BE26EB0821EF241069FD59F634EF20E47D668DA815CDC42D5F3E078`。
+- 2027-01-01 最新稳定包（由 `65381f495` 构建）：versionName `3.27.010113`，versionCode `28250`，
+  文件名 `legado-ng-feature-release-3.27.010113-vc28250.apk`，
+  APK SHA-256 `0DDD89B2E63707875322404DECF9AE972E4317B83C14B7FCD75C00BBC1739E34`。

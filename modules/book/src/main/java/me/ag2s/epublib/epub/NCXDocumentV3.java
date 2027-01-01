@@ -11,7 +11,7 @@ import org.xmlpull.v1.XmlSerializer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
-import java.net.URLDecoder;
+import me.ag2s.epublib.util.URLEncodeUtil;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -117,12 +117,16 @@ public class NCXDocumentV3 {
             Document ncxDocument = ResourceUtil.getAsDocument(ncxResource);
             Log.d(TAG, ncxDocument.getNodeName());
 
-            Element navMapElement = (Element) ncxDocument.getElementsByTagName(XHTMLTgs.nav).item(0);
-            if (navMapElement == null) {
+            Element tocNav = findTocNavElement(ncxDocument.getDocumentElement());
+            if (tocNav == null) {
                 Log.d(TAG, "epub3目录文件未发现nav节点，尝试使用epub2的规则解析");
                 return NCXDocumentV2.read(book, epubReader);
             }
-            navMapElement = (Element) navMapElement.getElementsByTagName(XHTMLTgs.ol).item(0);
+            Element navMapElement = findFirstElementByLocalName(tocNav, XHTMLTgs.ol);
+            if (navMapElement == null) {
+                Log.d(TAG, "epub3目录nav中未发现ol列表，尝试使用epub2的规则解析");
+                return NCXDocumentV2.read(book, epubReader);
+            }
             Log.d(TAG, navMapElement.getTagName());
 
             TableOfContents tableOfContents = new TableOfContents(
@@ -135,18 +139,83 @@ public class NCXDocumentV3 {
         return ncxResource;
     }
 
+    private static Element findDirectChildByLocalName(Node parent, String localName) {
+        if (parent == null) return null;
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child == null || child.getNodeType() != Document.ELEMENT_NODE) continue;
+            Element el = (Element) child;
+            String ln = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+            int colon = ln.indexOf(':');
+            if (colon >= 0) ln = ln.substring(colon + 1);
+            if (localName.equals(ln)) return el;
+        }
+        return null;
+    }
+
+    /** 忽略命名空间前缀按本地标签名查找首个后代 Element（兼容 h:a / h:ol / h:li 等写法）。 */
+    private static Element findFirstElementByLocalName(Node root, String localName) {
+        if (root == null) return null;
+        NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child == null || child.getNodeType() != Document.ELEMENT_NODE) continue;
+            Element el = (Element) child;
+            String ln = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+            int colon = ln.indexOf(':');
+            if (colon >= 0) ln = ln.substring(colon + 1);
+            if (localName.equals(ln)) return el;
+            Element found = findFirstElementByLocalName(el, localName);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /**
+     * 查找目录 nav：优先 epub:type / type 含 toc 的 nav（避免 landmarks/page-list 排在前面时误读为目录），
+     * 没有显式 toc 标记时回退首个含 ol 的 nav。
+     */
+    private static Element findTocNavElement(Element docRoot) {
+        List<Element> navs = new ArrayList<>();
+        collectElementsByLocalName(docRoot, XHTMLTgs.nav, navs);
+        Element firstWithOl = null;
+        for (Element nav : navs) {
+            String type = nav.getAttribute("epub:type");
+            if (type.isEmpty()) type = nav.getAttribute("type");
+            if (type.toLowerCase(java.util.Locale.ROOT).contains(XHTMLAttributeValues.epub_type)) return nav;
+            if (firstWithOl == null && findFirstElementByLocalName(nav, XHTMLTgs.ol) != null) {
+                firstWithOl = nav;
+            }
+        }
+        return firstWithOl != null ? firstWithOl : (navs.isEmpty() ? null : navs.get(0));
+    }
+
+    private static void collectElementsByLocalName(Node root, String localName, List<Element> out) {
+        if (root == null) return;
+        NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child == null || child.getNodeType() != Document.ELEMENT_NODE) continue;
+            Element el = (Element) child;
+            String ln = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+            int colon = ln.indexOf(':');
+            if (colon >= 0) ln = ln.substring(colon + 1);
+            if (localName.equals(ln)) out.add(el);
+            collectElementsByLocalName(el, localName, out);
+        }
+    }
+
     private static List<TOCReference> doToc(Node n, EpubBook book) {
         if (n == null || n.getNodeType() != Document.ELEMENT_NODE) {
             return new ArrayList<>();
         }
 
         Element el = (Element) n;
-        Node node = el.getElementsByTagName(XHTMLTgs.ol).item(0);
-
-        if (node == null || node.getNodeType() != Document.ELEMENT_NODE) {
+        Element node = findFirstElementByLocalName(el, XHTMLTgs.ol);
+        if (node == null) {
             return new ArrayList<>();
         }
-
         return readTOCReferences(node.getChildNodes(), book);
     }
 
@@ -167,7 +236,10 @@ public class NCXDocumentV3 {
 
             Element el = (Element) node;
             //如果该Element的name为”li“,将其添加到目录结果
-            if (el.getTagName().equals(XHTMLTgs.li)) {
+            String local = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+            int colon = local.indexOf(':');
+            if (colon >= 0) local = local.substring(colon + 1);
+            if (XHTMLTgs.li.equals(local)) {
                 result.add(readTOCReference(el, book));
             }
 
@@ -191,12 +263,13 @@ public class NCXDocumentV3 {
             tocResourceRoot = tocResourceRoot + "/";
         }
 
-        String reference = StringUtil
-                .collapsePathDots(tocResourceRoot + readNavReference(navpointElement));
-        String href = StringUtil
-                .substringBefore(reference, Constants.FRAGMENT_SEPARATOR_CHAR);
-        String fragmentId = StringUtil
-                .substringAfter(reference, Constants.FRAGMENT_SEPARATOR_CHAR);
+        String navRef = StringUtil.defaultIfNull(readNavReference(navpointElement));
+        String pathPart = StringUtil.substringBefore(navRef, Constants.FRAGMENT_SEPARATOR_CHAR);
+        String fragmentId = StringUtil.substringAfter(navRef, Constants.FRAGMENT_SEPARATOR_CHAR);
+        String collapsed = StringUtil.collapsePathDots(tocResourceRoot + pathPart);
+        int start = 0;
+        while (start < collapsed.length() && collapsed.charAt(start) == '/') start++;
+        String href = collapsed.substring(start);
         Resource resource = book.getResources().getByHref(href);
         if (resource == null) {
             Log.e(TAG, "Resource with href " + href + " in NCX document not found");
@@ -226,20 +299,12 @@ public class NCXDocumentV3 {
         //父级节点必须是 "li"
         //Log.d(TAG, "readNavReference:" + navpointElement.getTagName());
 
-        Element contentElement = DOMUtil
-                .getFirstElementByTagNameNS(navpointElement, "", XHTMLTgs.a);
+        Element contentElement = findFirstElementByLocalName(navpointElement, XHTMLTgs.a);
         if (contentElement == null) {
-            return null;
+            return "";
         }
-        String result = DOMUtil
-                .getAttribute(contentElement, "", XHTMLAttributes.href);
-        try {
-            result = URLDecoder.decode(result, Constants.CHARACTER_ENCODING);
-        } catch (UnsupportedEncodingException e) {
-            Log.e(TAG, e.getMessage());
-        }
-
-        return result;
+        String result = contentElement.getAttribute(XHTMLAttributes.href);
+        return URLEncodeUtil.decode(StringUtil.defaultIfNull(result));
 
     }
 
@@ -254,14 +319,17 @@ public class NCXDocumentV3 {
         //父级节点必须是 "li"
         //Log.d(TAG, "readNavLabel:" + navpointElement.getTagName());
         String label;
-        Element labelElement = DOMUtil.getFirstElementByTagNameNS(navpointElement, "", "a");
+        // 优先当前 li 的直接子级 a/span：含嵌套子列表的父分组若直接查后代 a，会把子链接文字误当父标题
+        Element labelElement = findDirectChildByLocalName(navpointElement, XHTMLTgs.a);
+        if (labelElement == null) labelElement = findDirectChildByLocalName(navpointElement, XHTMLTgs.span);
         if (labelElement != null) {
             label = labelElement.getTextContent();
             if (StringUtil.isNotBlank(label)) {
                 return label;
             }
         }
-        labelElement = DOMUtil.getFirstElementByTagNameNS(navpointElement, "", "span");
+        if (labelElement == null) labelElement = findFirstElementByLocalName(navpointElement, XHTMLTgs.a);
+        if (labelElement == null) labelElement = findFirstElementByLocalName(navpointElement, XHTMLTgs.span);
         //部分epub的li中既没有a也没有span(空节点或仅用于分组的节点),返回空串而不是中断整本书的解析
         return labelElement == null ? "" : labelElement.getTextContent();
 

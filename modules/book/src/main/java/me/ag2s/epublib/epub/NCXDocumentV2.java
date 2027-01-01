@@ -11,7 +11,7 @@ import org.xmlpull.v1.XmlSerializer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
-import java.net.URLDecoder;
+import me.ag2s.epublib.util.URLEncodeUtil;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -118,7 +118,10 @@ public class NCXDocumentV2 {
             if (node.getNodeType() != Document.ELEMENT_NODE) {
                 continue;
             }
-            if (!(node.getLocalName().equals(NCXTags.navPoint))) {
+            String local = node.getLocalName() != null ? node.getLocalName() : node.getNodeName();
+            int colon = local.indexOf(':');
+            if (colon >= 0) local = local.substring(colon + 1);
+            if (!NCXTags.navPoint.equals(local)) {
                 continue;
             }
             TOCReference tocReference = readTOCReference((Element) node, book);
@@ -138,12 +141,14 @@ public class NCXDocumentV2 {
         } else {
             tocResourceRoot = tocResourceRoot + "/";
         }
-        String reference = StringUtil
-                .collapsePathDots(tocResourceRoot + readNavReference(navpointElement));
-        String href = StringUtil
-                .substringBefore(reference, Constants.FRAGMENT_SEPARATOR_CHAR);
-        String fragmentId = StringUtil
-                .substringAfter(reference, Constants.FRAGMENT_SEPARATOR_CHAR);
+        String navRef = StringUtil.defaultIfNull(readNavReference(navpointElement));
+        String pathPart = StringUtil.substringBefore(navRef, Constants.FRAGMENT_SEPARATOR_CHAR);
+        String fragmentId = StringUtil.substringAfter(navRef, Constants.FRAGMENT_SEPARATOR_CHAR);
+        // 只对路径部分做点段归一，避免 fragment 中斜杠干扰路径归一；剥离前导 '/' 对齐 zip 键
+        String collapsed = StringUtil.collapsePathDots(tocResourceRoot + pathPart);
+        int start = 0;
+        while (start < collapsed.length() && collapsed.charAt(start) == '/') start++;
+        String href = collapsed.substring(start);
         Resource resource = book.getResources().getByHref(href);
         if (resource == null) {
             Log.e(TAG, "Resource with href " + href + " in NCX document not found");
@@ -167,11 +172,8 @@ public class NCXDocumentV2 {
         }
         String result = DOMUtil
                 .getAttribute(contentElement, NAMESPACE_NCX, NCXAttributes.src);
-        try {
-            result = URLDecoder.decode(result, Constants.CHARACTER_ENCODING);
-        } catch (UnsupportedEncodingException e) {
-            Log.e(TAG, e.getMessage());
-        }
+        // URLDecoder 会把文件名中合法的 '+' 转成空格，遇到裸 '%' 还会抛未捕获的 IllegalArgumentException
+        result = URLEncodeUtil.decode(StringUtil.defaultIfNull(result));
         return result;
     }
 

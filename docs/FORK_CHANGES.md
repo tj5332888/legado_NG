@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `dd3fa6112` | 修复 `LocalBook.saveBookFile` 导入 Data URL 书籍的两个真实 bug：原写死 `Base64.decode(str.substringAfter("base64,"), DEFAULT)`——① 非 base64 百分号编码 Data URL（`data:text/plain,...`）找不到 `base64,` 时把整串 URL 塞进 Base64 解码抛 `bad base-64`（基线实测失败）；② 残缺输入 `"data:,"` 时 `Base64.DEFAULT` 静默跳过 `:`/`,` 非法字符，把 `data` 四个字母硬解成 3 字节乱码**静默写入用户书籍目录并返回成功 Uri**（基线实测未抛异常）。改为复用已加固的 `decodeDataUrl()`（RFC 2397 逗号分隔 + header 参数判定 + 百分号解码保留 `+`），失败抛明确 `NoStackTraceException`。Robolectric 测试 3 条新代码全过、基线 2 条失败 |
 | `450b30e71` | 参考 LegadoTeam `#1630`（`953c884f`）与 legadoT `06bc084c` 补全 `SharedJsScope` 跨别名 URL 级缓存失效：内存 scope 键与代次原按 `MD5(jsLib)` 区分，而磁盘缓存 `aCache` 按 `MD5(url)` 共享——源 A 的 `{"lib":url}` 刷新后，源 B 的 `{"alias":url}` ① 内存 scope 未清下次仍跑旧库（基线 `assertNotSame` 失败）；② B 在 remove 前发起的在途旧下载会把旧代码写回共享磁盘缓存污染 A 重载（基线实测 A 读到 `old-from-flight`）。新增 `urlGenerations` 与 `jsLibHash→URL集` 有界登记表，`remove` 同步失效所有引用同 URL 的 scope 与代次，回写 `aCache` 前同时校验 URL 代次，JSON 解析加 `runCatching`。测试 5 条（新增 3 + 既有并发 2）新代码全过、基线 2 条修复断言失败 |
 | `77a06f12a` | 修复 epublib `StringUtil.endsWithIgnoreCase` / `startsWithIgnoreCase` 用 Java 无参 `.toLowerCase()`（跟随系统默认 Locale）做比较：土耳其语 Locale 下大写 `'I'` 变小写成 `'ı'`，使 `BOOK.GIF` 变成 `book.gıf` 无法匹配 `.gif` 后缀——`MediaTypes.determineMediaType` 在土耳其语设备上无法识别大写 `.GIF` 封面图片类型（基线实测失败）。改用 `String.regionMatches(true, ...)` 逐字符 Unicode 大小写无关比较，不依赖 Locale 也不分配临时字符串。纯 JUnit 测试 2 条新代码全过、旧基线土耳其语用例失败（常规守卫同过）。另本轮曾推测 `ActivityResultContracts` Kotlin 无参 `lowercase()` 受土耳其 Locale 影响，基线实测 3/3 同过（Kotlin `lowercase()` 本就固定用 `Locale.ROOT`），已完整回退未提交 |
 | `65ccdb918` | 修复 `RealPathUtil`（SAF content URI 转真实路径工具）文档 ID 解析多处真实 bug：① `primary` 根目录 ID 无冒号时 `split(":")[1]` 抛 `IndexOutOfBoundsException`（基线实测 `Index: 1, Size: 1`），文档与 tree 分支统一走新 helper 安全返回外部存储根目录；② `split(":")[1]` 取相对路径把文件名里的后续冒号截掉（`primary:Books/a:b.epub` 只剩 `Books/a`，基线实测路径被截断），改按首 `indexOf(':')` 切分保留全部剩余字符；③ 下载文档 ID 为 Android 10+ 常见的 `raw:/storage/...` 时 `Long.valueOf` 抛 `NumberFormatException`——`raw:` 直接提取路径、非数字非 raw 安全返回 null；④ 媒体文档 ID 缺冒号或 type 非 image/video/audio 时原先把 null `contentUri` 传进 `getDataColumn` 触发 `uri!!` NPE——加格式与白名单校验直接返回 null。Robolectric 测试 3 条新代码全过、基线 2 条修复断言失败（守卫同过） |
@@ -193,6 +194,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `450b30e71` 构建）：versionName `3.27.010202`，versionCode `28350`，
-  文件名 `legado-ng-feature-release-3.27.010202-vc28350.apk`，
-  APK SHA-256 `44C825F13F9AFBB5C7ECEF8DAB697DB40CEAACA79B8CBE9CA5703D902CF946F5`。
+- 2027-01-02 最新稳定包（由 `dd3fa6112` 构建）：versionName `3.27.010202`，versionCode `28352`，
+  文件名 `legado-ng-feature-release-3.27.010202-vc28352.apk`，
+  APK SHA-256 `C20CA1728EB679264F95BD2BFB12F0349369943AABC0A6C287255B9CB5802DB1`。

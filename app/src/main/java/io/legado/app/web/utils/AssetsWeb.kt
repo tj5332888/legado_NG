@@ -31,14 +31,24 @@ class AssetsWeb(rootPath: String) {
     }
 
     private fun getMimeType(path: String): String {
-        val suffix = path.substring(path.lastIndexOf("."))
-        return when {
-            suffix.equals(".html", ignoreCase = true)
-                    || suffix.equals(".htm", ignoreCase = true) -> "text/html"
-            suffix.equals(".js", ignoreCase = true) -> "text/javascript"
-            suffix.equals(".css", ignoreCase = true) -> "text/css"
-            suffix.equals(".ico", ignoreCase = true) -> "image/x-icon"
-            suffix.equals(".jpg", ignoreCase = true) -> "image/jpg"
+        // 先取最后一段文件名再找 '.'，避免无点号时 lastIndexOf 返回 -1 触发 substring(-1) 越界，
+        // 也避免目录名里的 '.' 被误当成文件后缀
+        val fileName = path.substringAfterLast('/').substringAfterLast('\\')
+        val ext = fileName.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+        return when (ext) {
+            "html", "htm" -> "text/html"
+            "js" -> "text/javascript"
+            "css" -> "text/css"
+            "ico" -> "image/x-icon"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "svg" -> "image/svg+xml"
+            "woff" -> "font/woff"
+            "woff2" -> "font/woff2"
+            "ttf" -> "font/ttf"
+            "otf" -> "font/otf"
             else -> "text/html"
         }
     }

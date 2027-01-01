@@ -122,14 +122,15 @@ object RssParserDefault {
     private fun getImageUrl(input: String): String? {
 
         var url: String? = null
-        val patternImg = "(<img [^>]*>)".toPattern()
+        // 兼容 <img 后换行/tab（\b）与单引号 src='...'：原只匹配 '<img ' 空格开头和双引号 src
+        val patternImg = "(<img\\b[^>]*>)".toPattern()
         val matcherImg = patternImg.matcher(input)
         if (matcherImg.find()) {
             val imgTag = matcherImg.group(1)
-            val patternLink = "src\\s*=\\s*\"([^\"]+)\"".toPattern()
-            val matcherLink = patternLink.matcher(imgTag!!)
+            val patternLink = "\\bsrc\\s*=\\s*(?:\"([^\"]+)\"|'([^']+)')".toPattern()
+            val matcherLink = patternLink.matcher(imgTag)
             if (matcherLink.find()) {
-                url = matcherLink.group(1)!!.trim()
+                url = (matcherLink.group(1) ?: matcherLink.group(2))?.trim()
             }
         }
         return url

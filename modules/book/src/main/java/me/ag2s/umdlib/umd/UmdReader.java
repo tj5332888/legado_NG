@@ -69,51 +69,53 @@ public class UmdReader {
     private void readAdditionalSection(short segType, int additionalCheckNumber, int length, StreamReader reader) throws Exception {
         switch (segType) {
             case 14:
-                //this._TotalImageList.Add((object) Image.FromStream((Stream) new MemoryStream(reader.ReadBytes((int) length))));
-                break;
             case 15:
-                //this._TotalImageList.Add((object) Image.FromStream((Stream) new MemoryStream(reader.ReadBytes((int) length))));
-                break;
             case 129:
-                reader.readBytes(length);
+                // 图片列表等暂不解析的附加节也必须消费掉 length 字节，否则后续读取位置错位
+                if (length > 0) {
+                    reader.readBytes(length);
+                }
                 break;
             case 130:
-                //byte[] covers = reader.readBytes(length);
-                book.setCover(new UmdCover(reader.readBytes(length)));
-                //this._Book.Cover = BitmapImage.FromStream((Stream) new MemoryStream(reader.ReadBytes((int) length)));
+                book.setCover(new UmdCover(reader.readBytes(Math.max(0, length))));
                 break;
             case 131:
-                System.out.println(length / 4);
-                book.setNum(length / 4);
+                book.setNum(Math.max(0, length / 4));
+                int consumed131 = 0;
                 for (int i = 0; i < length / 4; ++i) {
                     book.getChapters().addContentLength(reader.readIntLe());
+                    consumed131 += 4;
+                }
+                // 若 length 不是 4 的倍数，剩余零头字节同样要消费掉以保持流对齐
+                if (length > consumed131) {
+                    reader.readBytes(length - consumed131);
                 }
                 break;
             case 132:
-                //System.out.println(length/4);
-                System.out.println(_AdditionalCheckNumber);
-                System.out.println(additionalCheckNumber);
+                long startOffset132 = reader.getOffset();
                 if (this._AdditionalCheckNumber != additionalCheckNumber) {
-                    System.out.println(length);
-                    book.getChapters().contents.write(UmdUtils.decompress(reader.readBytes(length)));
-                    book.getChapters().contents.flush();
-                    break;
+                    if (length > 0) {
+                        book.getChapters().contents.write(UmdUtils.decompress(reader.readBytes(length)));
+                        book.getChapters().contents.flush();
+                    }
                 } else {
                     for (int i = 0; i < book.getNum(); i++) {
                         short len = reader.readUint8();
                         byte[] title = reader.readBytes(len);
-                        //System.out.println(UmdUtils.unicodeBytesToString(title));
                         book.getChapters().addTitle(title);
                     }
                 }
-
-
+                // 按声明的节长度对齐剩余未消费字节，避免异常格式残留字节污染下一块头
+                long consumed132 = reader.getOffset() - startOffset132;
+                if (length > consumed132) {
+                    reader.readBytes((int) (length - consumed132));
+                }
                 break;
             default:
-                    /*Console.WriteLine("未知内容");
-                    Console.WriteLine("Seg Type = " + (object) segType);
-                    Console.WriteLine("Seg Len = " + (object) length);
-                    Console.WriteLine("content = " + (object) reader.ReadBytes((int) length));*/
+                // 未知附加节类型原实现直接 break 未跳过负载，导致整段流解析错位；按声明长度消费
+                if (length > 0) {
+                    reader.readBytes(length);
+                }
                 break;
         }
     }

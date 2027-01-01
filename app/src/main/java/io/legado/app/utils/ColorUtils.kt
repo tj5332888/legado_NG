@@ -31,7 +31,7 @@ object ColorUtils {
         val alpha = Color.alpha(color)
         val hsv = FloatArray(3)
         Color.colorToHSV(color, hsv)
-        hsv[2] *= by // value component
+        hsv[2] = (hsv[2] * by).coerceIn(0f, 1f) // value component 限定在 HSV 合法的 [0,1] 范围，防超范围溢出
         return (alpha shl 24) + (0x00ffffff and Color.HSVToColor(hsv))
     }
 
@@ -55,7 +55,7 @@ object ColorUtils {
 
     @ColorInt
     fun adjustAlpha(@ColorInt color: Int, @FloatRange(from = 0.0, to = 1.0) factor: Float): Int {
-        val alpha = (Color.alpha(color) * factor).roundToInt()
+        val alpha = (Color.alpha(color) * factor).roundToInt().coerceIn(0, 255)
         val red = Color.red(color)
         val green = Color.green(color)
         val blue = Color.blue(color)
@@ -82,7 +82,7 @@ object ColorUtils {
     }
 
     fun argb(r: Int, g: Int, b: Int): Int {
-        return argb(Byte.MAX_VALUE.toInt(), r, g, b)
+        return argb(255, r, g, b) // Byte.MAX_VALUE 是 127 不是 255，原写法导致三参 argb 生成半透明颜色
     }
 
     fun argb(alpha: Int, r: Int, g: Int, b: Int): Int {

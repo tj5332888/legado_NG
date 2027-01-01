@@ -27,6 +27,7 @@ object DocumentUtils {
     fun createFolderIfNotExist(root: DocumentFile, vararg subDirs: String): DocumentFile? {
         var parent: DocumentFile? = root
         for (subDirName in subDirs) {
+            if (subDirName.isBlank()) continue
             val subDir = parent?.findFile(subDirName)
                 ?: parent?.createDirectory(subDirName)
             parent = subDir
@@ -37,6 +38,7 @@ object DocumentUtils {
     fun getDirDocument(root: DocumentFile, vararg subDirs: String): DocumentFile? {
         var parent = root
         for (subDirName in subDirs) {
+            if (subDirName.isBlank()) continue
             val subDir = parent.findFile(subDirName)
             parent = subDir ?: return null
         }

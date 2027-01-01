@@ -415,12 +415,18 @@ open class WebDav(
     @Throws(WebDavException::class)
     suspend fun downloadInputStream(): InputStream {
         val url = httpUrl ?: throw WebDavException("WebDav下载出错\nurl为空")
-        val byteStream = webDavClient.newCallResponse {
+        val response = webDavClient.newCallResponse {
             url(url)
-        }.apply {
-            checkResult(this)
-        }.body.byteStream()
-        return byteStream
+        }
+        // checkResult 对非成功 HTTP 状态抛异常时 Response 尚未返回给调用方（不在调用方 use 内），
+        // 必须在此 catch 关闭 Response 释放连接/socket；成功则把流所有权交给调用方 use。
+        return try {
+            checkResult(response)
+            response.body.byteStream()
+        } catch (e: Throwable) {
+            response.close()
+            throw e
+        }
     }
 
     /** Caller owns a freshly created collection; the condition is an extra guard where supported. */

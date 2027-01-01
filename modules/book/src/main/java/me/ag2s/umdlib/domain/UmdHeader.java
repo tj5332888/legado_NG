@@ -26,21 +26,21 @@ public class UmdHeader {
     }
 
     private byte umdType;
-    private String title;
+    private String title = "";
 
-    private String author;
+    private String author = "";
 
-    private String year;
+    private String year = "";
 
-    private String month;
+    private String month = "";
 
-    private String day;
+    private String day = "";
 
-    private String bookType;
+    private String bookType = "";
 
-    private String bookMan;
+    private String bookMan = "";
 
-    private String shopKeeper;
+    private String shopKeeper = "";
     private final static byte B_type_umd = (byte) 0x01;
     private final static byte B_type_title = (byte) 0x02;
     private final static byte B_type_author = (byte) 0x03;

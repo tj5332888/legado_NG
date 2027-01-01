@@ -70,20 +70,27 @@ class UmdFile(var book: Book) {
     }
 
     private fun readUmd(): UmdBook? {
-        val input = LocalBook.getBookInputStream(book)
-        return UmdReader().read(input)
+        // UmdReader 会把章节标题与正文全部读入内存，读取完成后立即关闭文件/SAF 输入流，避免泄漏 fd
+        return LocalBook.getBookInputStream(book).use { input ->
+            UmdReader().read(input)
+        }
     }
 
     private fun upBookCover(fastCheck: Boolean = false): Boolean {
         return try {
             umdBook?.let {
+                val coverData: ByteArray? = it.cover?.coverData
+                if (coverData == null || coverData.size == 0) {
+                    // 无封面或封面为空字节时不写入空封面文件（避免产生 0 字节封面文件/脏 coverUrl）
+                    return !book.coverUrl.isNullOrBlank() && File(book.coverUrl!!).hasBookCover()
+                }
                 if (book.coverUrl.isNullOrBlank()) {
                     book.coverUrl = LocalBook.getCoverPath(book)
                 }
                 if (fastCheck && File(book.coverUrl!!).hasBookCover()) {
                     return true
                 }
-                FileUtils.writeBytes(book.coverUrl!!, it.cover.coverData)
+                FileUtils.writeBytes(book.coverUrl!!, coverData)
             } ?: false
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -99,9 +106,9 @@ class UmdFile(var book: Book) {
         } else {
             upBookCover()
             val hd = umdBook!!.header
-            book.name = hd.title
-            book.author = hd.author
-            book.kind = hd.bookType
+            if (!hd.title.isNullOrBlank()) book.name = hd.title
+            if (!hd.author.isNullOrBlank()) book.author = hd.author
+            if (!hd.bookType.isNullOrBlank()) book.kind = hd.bookType
         }
     }
 

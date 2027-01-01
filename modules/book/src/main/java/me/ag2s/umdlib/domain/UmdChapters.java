@@ -44,19 +44,38 @@ public class UmdChapters {
     }
 
     public int getContentLength(int index) {
+        if (index < 0 || index >= contentLengths.size()) {
+            return 0;
+        }
         return contentLengths.get(index);
     }
 
     public byte[] getContent(int index) {
+        // contentLengths 存的是各章在解压后总内容里的起始偏移（由 UmdReader 从 0x83 偏移节读入）。
+        // 原实现对下标越界、偏移乱序(end < st)以及 TotalContentLen 缺失/为 0 时最后一章 end < st
+        // 没有任何防护，直接 new byte[end - st] 抛 NegativeArraySizeException 或 arraycopy 越界。
+        int size = contents.size();
+        if (index < 0 || index >= contentLengths.size() || size == 0) {
+            return new byte[0];
+        }
         int st = contentLengths.get(index);
-        byte[] b = contents.toByteArray();
-        int end = index + 1 < contentLengths.size() ? contentLengths.get(index + 1) : getTotalContentLen();
-        System.out.println("总长度:" + contents.size());
-        System.out.println("起始值:" + st);
-        System.out.println("结束值:" + end);
-        byte[] bAr = new byte[end - st];
-        System.arraycopy(b, st, bAr, 0, bAr.length);
-        return bAr;
+        st = Math.max(0, Math.min(st, size));
+        int end;
+        if (index + 1 < contentLengths.size()) {
+            end = contentLengths.get(index + 1);
+            if (end < st) {
+                // 下一章偏移损坏小于本章起点时截到本章起点（返回空段而不是越界崩溃）
+                end = st;
+            }
+        } else {
+            end = getTotalContentLen();
+            if (end <= st) {
+                // 头部声明的总长度缺失(0)、小于本章起点或与解压后实际长度不符时回退到实际解压缓冲末尾
+                end = size;
+            }
+        }
+        end = Math.max(st, Math.min(end, size));
+        return Arrays.copyOfRange(contents.toByteArray(), st, end);
 
     }
 

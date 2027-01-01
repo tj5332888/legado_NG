@@ -12,7 +12,6 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.text.DecimalFormat
 import kotlin.math.log10
-import kotlin.math.pow
 
 /**
  * 数据类型转换、单位转换
@@ -86,11 +85,17 @@ object ConvertUtils {
 
     fun formatFileSize(length: Long): String {
         if (length <= 0) return "0"
-        val units = arrayOf("b", "kb", "M", "G", "T")
-        //计算单位的，原理是利用lg,公式是 lg(1024^n) = nlg(1024)，最后 nlg(1024)/lg(1024) = n。
-        val digitGroups = (log10(length.toDouble()) / log10(1024.0)).toInt()
-        //计算原理是，size/单位值。单位值指的是:比如说b = 1024,KB = 1024^2
-        return DecimalFormat("#,##0.##").format(length / 1024.0.pow(digitGroups.toDouble())) + " " + units[digitGroups]
+        // 用整数循环判级替代 log10 浮点对数：原 log10(1024^2)/log10(1024) 浮点精度为 1.9999999999999998，
+        // toInt 截断成 1 导致恰好 1MB 显示成 "1,024 kb"；同时扩展 P 级防止超大字节数 units 数组越界
+        val units = arrayOf("b", "kb", "M", "G", "T", "P")
+        var unitIndex = 0
+        var divisor = 1L
+        while (unitIndex < units.lastIndex && length / divisor >= 1024L) {
+            if (divisor > Long.MAX_VALUE / 1024L) break
+            divisor *= 1024L
+            unitIndex++
+        }
+        return DecimalFormat("#,##0.##").format(length.toDouble() / divisor) + " " + units[unitIndex]
     }
 
     @JvmOverloads

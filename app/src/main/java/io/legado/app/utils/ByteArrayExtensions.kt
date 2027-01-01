@@ -3,10 +3,13 @@ package io.legado.app.utils
 
 /**
  * Search the data byte array for the first occurrence
- * of the byte array pattern.
+ * of the byte array pattern (KMP 算法).
  */
 fun ByteArray.indexOf(pattern: ByteArray, start: Int = 0, stop: Int = size): Int {
     val data = this
+    // 空 pattern 按 Kotlin 标准语义返回起始位置；越界或无效区间直接返回 -1 防止 pattern[0]/data[i] 越界
+    if (pattern.isEmpty()) return start.coerceIn(0, size)
+    if (start < 0 || stop > size || start >= stop || pattern.size > size) return -1
     val failure: IntArray = computeFailure(pattern)
 
     var j = 0

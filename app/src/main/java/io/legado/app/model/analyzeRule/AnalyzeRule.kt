@@ -249,6 +249,35 @@ class AnalyzeRule(
                         result = replaceRegex(result.toString(), sourceRule)
                     }
                 }
+                // Map 分支特判只是为了让首步支持裸字段名（避免 Map.toString() 当 HTML 解析），
+                // 后续 @js:/<js> 等拆出的 SourceRule 仍须像非 Map 分支一样链式执行，不能静默丢弃。
+                for (nextRule in ruleList.drop(1)) {
+                    putRule(nextRule.putMap)
+                    nextRule.makeUpRule(result)
+                    result ?: continue
+                    val rule = nextRule.rule
+                    if (rule.isNotEmpty()) {
+                        result = when (nextRule.mode) {
+                            Mode.WebJs -> getWebJsResult(rule, result).let {
+                                GSON.fromJsonArray<String>(it).getOrNull() ?: it
+                            }
+                            Mode.Js -> evalJS(rule, result)
+                            Mode.Json -> getAnalyzeByJSonPath(result).getStringList(rule)
+                            Mode.XPath -> getAnalyzeByXPath(result).getStringList(rule)
+                            Mode.Default -> getAnalyzeByJSoup(result).getStringList(rule)
+                            else -> rule
+                        }
+                    }
+                    if (nextRule.replaceRegex.isNotEmpty() && result is List<*>) {
+                        val newList = ArrayList<String>()
+                        for (o in result as List<*>) {
+                            newList.add(replaceRegex(o.toString(), nextRule))
+                        }
+                        result = newList
+                    } else if (nextRule.replaceRegex.isNotEmpty()) {
+                        result = replaceRegex(result.toString(), nextRule)
+                    }
+                }
             } else {
                 for (sourceRule in ruleList) {
                     putRule(sourceRule.putMap)
@@ -333,6 +362,30 @@ class AnalyzeRule(
                 sourceRule.makeUpRule(item)
                 result = getObjectItemResult(item, sourceRule, asList = false)?.let {
                     replaceRegex(it.toString(), sourceRule)
+                }
+                // 首步从 Map 取值后，剩余的 @js: 等后续规则继续链式求值（原实现只跑 first() 丢掉后续规则）
+                for (nextRule in ruleList.drop(1)) {
+                    putRule(nextRule.putMap)
+                    nextRule.makeUpRule(result)
+                    result ?: continue
+                    val rule = nextRule.rule
+                    if (rule.isNotBlank() || nextRule.replaceRegex.isEmpty()) {
+                        result = when (nextRule.mode) {
+                            Mode.WebJs -> getWebJsResult(rule, result)
+                            Mode.Js -> evalJS(rule, result)
+                            Mode.Json -> getAnalyzeByJSonPath(result).getString(rule)
+                            Mode.XPath -> getAnalyzeByXPath(result).getString(rule)
+                            Mode.Default -> if (isUrl) {
+                                getAnalyzeByJSoup(result).getString0(rule)
+                            } else {
+                                getAnalyzeByJSoup(result).getString(rule)
+                            }
+                            else -> rule
+                        }
+                    }
+                    if (result != null && nextRule.replaceRegex.isNotEmpty()) {
+                        result = replaceRegex(result.toString(), nextRule)
+                    }
                 }
             } else {
                 for (sourceRule in ruleList) {

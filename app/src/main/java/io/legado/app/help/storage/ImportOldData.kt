@@ -331,10 +331,19 @@ object ImportOldData {
             url = url.replace(header, "")
             map["headers"] = header.substring(8)
         }
-        var urlList = url.split("|")
+        val urlList = url.split("|")
         url = urlList[0]
         if (urlList.size > 1) {
-            map["charset"] = urlList[1].split("=")[1]
+            // 兼容老书源 `url|charset=utf-8`、`url|utf-8` 简写以及末尾多写的裸 `|`（没有 '=' 时
+            // 原 `split("=")[1]` 直接抛 IndexOutOfBoundsException 导致整批老书源导入失败）
+            val option = urlList[1].trim()
+            if (option.isNotEmpty()) {
+                val eq = option.indexOf('=')
+                val charsetValue = if (eq > 0) option.substring(eq + 1).trim() else option
+                if (charsetValue.isNotEmpty()) {
+                    map["charset"] = charsetValue
+                }
+            }
         }
         mather = jsPattern.matcher(url)
         val jsList = arrayListOf<String>()
@@ -353,11 +362,11 @@ object ImportOldData {
                 item.replace("searchKey", "key").replace("searchPage", "page")
             )
         }
-        urlList = url.split("@")
-        url = urlList[0]
-        if (urlList.size > 1) {
+        val postList = url.split("@")
+        url = postList[0]
+        if (postList.size > 1) {
             map["method"] = "POST"
-            map["body"] = urlList[1]
+            map["body"] = postList[1]
         }
         if (map.size > 0) {
             url += "," + GSON.toJson(map)

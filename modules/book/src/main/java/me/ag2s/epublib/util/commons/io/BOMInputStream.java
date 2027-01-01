@@ -19,11 +19,11 @@ package me.ag2s.epublib.util.commons.io;
 
 import static me.ag2s.epublib.util.IOUtil.EOF;
 
-import android.os.Build;
-
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -156,11 +156,12 @@ public class BOMInputStream extends ProxyInputStream {
             throw new IllegalArgumentException("No BOMs specified");
         }
         this.include = include;
-        final List<ByteOrderMark> list = Arrays.asList(boms);
-        // Sort the BOMs to match the longest BOM first because some BOMs have the same starting two bytes.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            list.sort(ByteOrderMarkLengthComparator);
-        }
+        // 复制为独立列表并始终按 BOM 长度从长到短排序：
+        // 1) 不原地修改调用方传入的数组（例如 XmlStreamReader 的共享静态 BOMS）；
+        // 2) List.sort 需 API 24，而 minSdk 为 21——原先 API 21~23 完全不排序，导致 UTF-16LE(FF FE)
+        //    抢先匹配 UTF-32LE(FF FE 00 00)。Collections.sort 在 API 1 即可用。
+        final List<ByteOrderMark> list = new ArrayList<>(Arrays.asList(boms));
+        Collections.sort(list, ByteOrderMarkLengthComparator);
         this.boms = list;
 
     }
@@ -207,22 +208,18 @@ public class BOMInputStream extends ProxyInputStream {
             firstBytes = new int[maxBomSize];
             // Read first maxBomSize bytes
             for (int i = 0; i < firstBytes.length; i++) {
-                firstBytes[i] = in.read();
-                fbLength++;
-                if (firstBytes[i] < 0) {
-                    break;
+                final int value = in.read();
+                if (value < 0) {
+                    break; // EOF 不计入有效预读字节数，避免 fbLength 混入 -1 伪槽位
                 }
+                firstBytes[i] = value;
+                fbLength++;
             }
             // match BOM in firstBytes
             byteOrderMark = find();
-            if (byteOrderMark != null) {
-                if (!include) {
-                    if (byteOrderMark.length() < firstBytes.length) {
-                        fbIndex = byteOrderMark.length();
-                    } else {
-                        fbLength = 0;
-                    }
-                }
+            if (byteOrderMark != null && !include) {
+                // 跳过已匹配的 BOM 字节；剩余有效预读字节仍由 fbLength 限定
+                fbIndex = Math.min(byteOrderMark.length(), fbLength);
             }
         }
         return byteOrderMark;
@@ -273,10 +270,13 @@ public class BOMInputStream extends ProxyInputStream {
      * @return true if the bytes match the bom, otherwise false
      */
     private boolean matches(final ByteOrderMark bom) {
-        // if (bom.length() != fbLength) {
-        // return false;
-        // }
-        // firstBytes may be bigger than the BOM bytes
+        // 必须校验实际读到的有效字节数 fbLength >= bom.length()：
+        // firstBytes 未填满的位置是 Java 默认 0，若被误判为已读取字节，遇到 2 字节 FF FE
+        // 会误匹配 4 字节 UTF-32LE(FF FE 00 00)。而 firstBytes 又允许大于当前 BOM 长度，
+        // 因此条件应是 bom.length() > fbLength 而非注释掉的原稿 bom.length() != fbLength。
+        if (bom.length() > fbLength) {
+            return false;
+        }
         for (int i = 0; i < bom.length(); i++) {
             if (bom.get(i) != firstBytes[i]) {
                 return false;
@@ -312,6 +312,12 @@ public class BOMInputStream extends ProxyInputStream {
      */
     @Override
     public int read(final byte[] buf, int off, int len) throws IOException {
+        if (len == 0) {
+            return 0; // InputStream 契约：len==0 必须返回 0，即使已到 EOF
+        }
+        if (off < 0 || len < 0 || len > buf.length - off) {
+            throw new IndexOutOfBoundsException();
+        }
         int firstCount = 0;
         int b = 0;
         while (len > 0 && b >= 0) {

@@ -678,7 +678,7 @@ public class XmlStreamReader extends Reader {
     }
 
     private static final Pattern CHARSET_PATTERN = Pattern
-            .compile("charset=[\"']?([.[^; \"']]*)[\"']?");
+            .compile("charset=[\"']?([.[^; \"']]*)[\"']?", Pattern.CASE_INSENSITIVE);
 
     /**
      * Returns charset parameter value, NULL if not present, NULL if

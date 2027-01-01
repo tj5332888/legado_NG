@@ -25,11 +25,13 @@ class AnalyzeByXPath(doc: Any) {
     }
 
     private fun strToJXDocument(html: String): JXDocument {
-        var html1 = html
-        if (html1.endsWith("</td>")) {
+        // 先 trim：书源规则抓取的片段末尾常带换行/空白或大小写标签，不 trim 会导致 </td></tr> 包裹判断失效，
+        // jsoup 解析裸 <td>/<tr> 时因不在 <table> 内而直接丢弃标签，后续 XPath //td/... 选不到节点
+        var html1 = html.trim()
+        if (html1.endsWith("</td>", ignoreCase = true)) {
             html1 = "<tr>${html1}</tr>"
         }
-        if (html1.endsWith("</tr>") || html1.endsWith("</tbody>")) {
+        if (html1.endsWith("</tr>", ignoreCase = true) || html1.endsWith("</tbody>", ignoreCase = true)) {
             html1 = "<table>${html1}</table>"
         }
         kotlin.runCatching {
@@ -96,7 +98,7 @@ class AnalyzeByXPath(doc: Any) {
         val rules = ruleAnalyzes.splitRule("&&", "||", "%%")
 
         if (rules.size == 1) {
-            getResult(xPath)?.map {
+            getResult(rules[0])?.forEach {
                 result.add(it.asString())
             }
             return result
@@ -134,7 +136,7 @@ class AnalyzeByXPath(doc: Any) {
         val ruleAnalyzes = RuleAnalyzer(rule)
         val rules = ruleAnalyzes.splitRule("&&", "||")
         if (rules.size == 1) {
-            getResult(rule)?.let {
+            getResult(rules[0])?.let {
                 return TextUtils.join("\n", it)
             }
             return null

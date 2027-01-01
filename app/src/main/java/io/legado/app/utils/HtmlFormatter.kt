@@ -12,7 +12,8 @@ object HtmlFormatter {
     private val espRegex = "(&ensp;|&emsp;)".toRegex()
     private val noPrintRegex = "(&thinsp;|&zwnj;|&zwj;|\u2009|\u200C|\u200D)".toRegex()
     private val wrapHtmlRegex = "</?(?:div|p|br|hr|h\\d|article|dd|dl)[^>]*>".toRegex()
-    private val commentRegex = "<!--[^>]*-->".toRegex() //注释
+    // 非贪婪跨行匹配到首个 -->：原 `[^>]*` 遇到注释内部含 `>`（如 `<!-- x > 0 -->`）时匹配失败导致整段注释泄漏进正文
+    private val commentRegex = "<!--[\\s\\S]*?-->".toRegex() //注释
     private val notImgHtmlRegex = "</?(?!img)[a-zA-Z]+(?=[ >])[^<>]*>".toRegex()
     private val otherHtmlRegex = "</?[a-zA-Z]+(?=[ >])[^<>]*>".toRegex()
     private val formatImagePattern = Pattern.compile(

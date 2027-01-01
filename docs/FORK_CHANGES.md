@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `4fcbe5167` | 修复 WebDAV 响应解析与目录存在判断多处真实 bug（受 HapeLee 新 PR `#2829` 启发核查 NG 自身实现并按 NG 语义适配，非照搬）：① `JsoupExtensions.findNSPrefix` 用 `key.substring(6)` 只收 `xmlns:p="DAV:"` 前缀声明，漏掉标准默认命名空间 `xmlns="DAV:"`；`findNS` 只比标签前缀字符串不解析真实命名空间 URI；叠加 `parseBody` 在 try 块外 `findNS("href", ns)[0]`——混合前缀下缺匹配 href 直接抛 `IndexOutOfBoundsException: Index 0 out of bounds for length 0`（基线实测落在 `WebDav.kt:196`），纯默认命名空间整表返回 0 条（基线实测）。新增 `WebDavResponseParser.kt` 用 namespace-aware DOM 按真实 `namespaceURI="DAV:"` + `localName` 解析直接子元素、只收状态 200 的 propstat、跳过无 href/全失败项、禁 DTD/外部实体防 XXE，完整保留 NG 的 `fullURL` 原始百分号编码与显示名解码及 `isDir` 兼容。② `exists()` 原只看外层 HTTP `isSuccessful`——服务器返回外层 207 内嵌 `404 Not Found` 时误判目录已存在，导致 `makeAsDir()` 跳过 MKCOL 不建备份目录；改为同时校验内部解析出有效 200 条目（本地 HttpServer 真实 HTTP 测试验证基线内层 404 返回 true 失败、新代码正确 false）。Robolectric 测试 3 条新代码全过、旧基线 3/3 全败 |
 | `f4d1625ae` | 修复 `BitmapUtils` 两处 bug：① `decodeAssetsBitmap` 在 `inputStream.use { ... }` 闭包内把第二次新开的流重赋值给 `inputStream`——`use` 只关调用时捕获的第一条流，第二条 `AssetInputStream` 解码完从不关闭泄漏 native asset 句柄（基线实测 2 条流只关闭 1 条）。抽 `decodeBitmapTwoPassFromStreams(openStream, ...)` 让尺寸探测流与像素解码流各自独立 `use` 关闭。② `calculateInSampleSize` 对请求宽/高为 0 直接 `outWidth / 0` 抛 `ArithmeticException: / by zero`（基线反射实测），加 `it > 0` 过滤非正尺寸视为未指定。Robolectric 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `65b7c366c` | 修复阅读器 `TextPage.getPosByLineColumn`（被 `ContentTextView` 文本选择起始位置与 `ReadView` 章节跳转调用）越界崩溃：① 空页或未排版行列表时 `maxIndex = min(lineIndex, lineSize - 1)` 为 -1 直接读 `textLines[-1]` 越界；② 传入负 `lineIndex`（选区起点落在本页上方）同样负索引越界（基线实测抛 `Index -3 out of bounds for length 2`）；③ `0 until columnIndex` 访问 `columns[index]` 不查上界，`columnIndex` 超列数时抛越界。修复为空页返回 0、`lineIndex` 与列循环上界分别 `coerceIn` 夹紧（超尾列号正常算到行尾），正常区间换算完全不变。诚实记录：同轮对共享 `readProgressFormatter` 的 locale/并发改动因基线未复现（并发用例旧代码也全过）且避免浮点精度变化已完整回滚，仅保留并发测试作回归保护 |
 | `02253171c` | 修复规则版 RSS 解析 `RssParserByRule.getItem` 相对封面图基准地址错误：原用 `NetworkUtils.getAbsoluteURL(sourceUrl, it)` 把相对封面图拼到书源配置根 `rssSource.sourceUrl` 上，当书源根域名/目录与实际订阅页（重定向后 `redirectUrl` 或请求 `sortUrl`）不一致时封面拼到错误域名加载失败（基线实测拼出 `config-source.example.com` 而非 feed 文档所在 `cdn.example.com/dir/` 或 `origin.example.com/list/`）。改为传入 `feedBaseUrl = redirectUrl.ifBlank { sortUrl }` 解析图片地址；刻意不用 `getString(ruleImage, isUrl=true)`（查证其对空结果会返回 `baseUrl` 给无封面文章配假封面），保留原规则字符串解析与 `isNotEmpty()` 判断使无封面保持 null。Robolectric 测试 2 条新代码全过、旧基线 2/2 全败 |
@@ -167,6 +168,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `f4d1625ae` 构建）：versionName `3.27.010120`，versionCode `28298`，
-  文件名 `legado-ng-feature-release-3.27.010120-vc28298.apk`，
-  APK SHA-256 `D0A33B4DC3964CC0B01373C6CDC7CAD5353A0F10092923530AB205D9FC8A978B`。
+- 2027-01-01 最新稳定包（由 `4fcbe5167` 构建）：versionName `3.27.010120`，versionCode `28300`，
+  文件名 `legado-ng-feature-release-3.27.010120-vc28300.apk`，
+  APK SHA-256 `3677ADE8D38F5EEBF5F7FD07F1669AD2888FDD1B9156B31813693F3327D0EF7B`。

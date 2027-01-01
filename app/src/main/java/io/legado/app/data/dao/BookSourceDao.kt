@@ -5,7 +5,10 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteQuery
+import android.database.Cursor
 import androidx.room.Update
 import io.legado.app.constant.AppPattern
 import io.legado.app.data.entities.BookSource
@@ -259,10 +262,22 @@ interface BookSourceDao {
     val allEnabledGroupsUnProcessed: List<String>
 
     @Query("select * from book_sources where bookSourceUrl = :key")
-    fun getBookSource(key: String): BookSource?
+    fun getBookSourceDirect(key: String): BookSource?
+
+    @Transaction
+    fun getBookSource(key: String): BookSource? = readBookSourceSafely(this, key)
 
     @Query("select * from book_sources where bookSourceUrl in (:keys)")
-    fun getBookSources(keys: List<String>): List<BookSource>
+    fun getBookSourcesDirect(keys: List<String>): List<BookSource>
+
+    @Transaction
+    fun getBookSources(keys: List<String>): List<BookSource> = readBookSourcesSafely(this, keys)
+
+    @RawQuery
+    fun rawQueryBookSources(query: SupportSQLiteQuery): List<BookSource>
+
+    @RawQuery
+    fun rawQueryCursor(query: SupportSQLiteQuery): Cursor
 
     @Query("select * from book_sources_part where bookSourceUrl = :key")
     fun getBookSourcePart(key: String): BookSourcePart?
@@ -273,8 +288,8 @@ interface BookSourceDao {
     @Query("SELECT EXISTS(select 1 from book_sources where bookSourceUrl = :key)")
     fun has(key: String): Boolean
 
-    @Query("select mainJs from book_sources where bookSourceUrl = :key")
-    fun getMainJs(key: String): String?
+    @Transaction
+    fun getMainJs(key: String): String? = readMainJsSafely(this, key)
 
     fun hasJsSource(key: String): Boolean = !getMainJs(key).isNullOrBlank()
 

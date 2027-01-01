@@ -137,6 +137,10 @@ object UrlUtil {
     fun decodeDownloadFileName(fileName: String): String =
         me.ag2s.epublib.util.URLEncodeUtil.decode(fileName)
 
+    /** 安全解析 data: 图片数据 URI（支持 base64 与非 base64 百分号编码负载），非法时返回 null 不抛越界异常。 */
+    @JvmStatic
+    fun decodeDataImageBytes(data: String): ByteArray? = data.decodeDataUrl()
+
     private val fileSuffixRegex = Regex("^[a-z\\d]+$", RegexOption.IGNORE_CASE)
 
     /* 获取合法的文件后缀 */

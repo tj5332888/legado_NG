@@ -210,12 +210,17 @@ class ReadRssViewModel(application: Application) : BaseViewModel(application) {
     }
 
     private suspend fun webData2bitmap(data: String): ByteArray? {
+        // data: URI 统一走安全的 decodeDataUrl（支持非 base64 的百分号编码 SVG 等负载，非法返回 null）；
+        // 非 URL 且非 data 串原样 Base64.split(",")[1] 会越界，现安全返回 null 由调用方提示失败。
+        if (data.trimStart().startsWith("data:", ignoreCase = true)) {
+            return io.legado.app.utils.UrlUtil.decodeDataImageBytes(data)
+        }
         return if (URLUtil.isValidUrl(data)) {
             okHttpClient.newCallResponseBody {
                 url(data)
             }.bytes()
         } else {
-            Base64.decode(data.split(",").toTypedArray()[1], Base64.DEFAULT)
+            null
         }
     }
 

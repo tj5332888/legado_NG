@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `6f30861a2` | 修复 NG 自研 EPUB 正文图片路径解析把文件名中的 `+` 变成空格： `model/epub/EpubBodyReader.kt` 对相对 `img.src` 走 `URI(href).resolve(src)` 后用 `java.net.URLDecoder.decode(..., "UTF-8")` 解码——`URLDecoder` 按表单规则把合法路径字符 `+` 解码成空格，导致文件名带 `+`（如 `pic+1.png`）的图片在包内查不到路径无法显示。改用第 78 轮在 `modules/book` 加的 `me.ag2s.epublib.util.URLEncodeUtil.decode(String)`（保留 `+`、只解合法 `%XX` 为 UTF-8、容错裸 `%`），中文等百分号编码解码结果保持兼容。纯 JUnit 测试 1 条新代码通过、旧基线实测输出 `OEBPS/text/a b.png` 断言失败 |
 | `db4602e8a` | 修复 `AnalyzeByJSoup` 取 `@html` 时原地修改共享 DOM 树：`getResultLast` 的 `"html"` 分支直接 `elements.select("script").remove()` 和 `style.remove()`——`elements` 元素是原 Jsoup 解析树的子节点引用，而 `AnalyzeRule` 对同一正文会缓存复用同一个 `analyzeByJSoup` 实例，只要一条规则取过 html，原树里的 script/style 就被永久物理删除，后续规则再想读取内嵌 script 的参数/属性时查不到节点。改为对选中元素 `clone()` 深拷贝得到独立副本 `clean` 后再移除 script/style——返回的 HTML 字符串与原先完全一致，但原解析树不被污染。纯 JUnit 测试 2 条（@CSS 与普通规则两路）新代码全过、旧基线 2/2 全败（后续 `script@data-keep` 查不到） |
 | `d0e43a905` | 修复规则引擎 `AnalyzeRule.getString` / `getStringList` 对 JSON 对象条目（`LinkedTreeMap`/`NativeObject`）链式规则丢步骤：Map 分支本为支持裸字段名（`name` 直接取 `item["name"]` 而不送 JSoup），但 `splitSourceRule` 把 `name@js:result.toUpperCase()` 拆成多条 `SourceRule` 后该分支只跑 `ruleList.first()`，后面的 `@js:` 脚本与后续规则全部静默不执行（返回原始字段值而非 JS 处理结果）。保留首步 Map 取值不变，补 `ruleList.drop(1)` 链式循环，Mode 分发/replaceRegex/null 处理与非 Map 分支一致。真实 Rhino 测试 3 条新代码全过、旧基线 2 条链式断言失败（`HELLO` vs `hello` 等），单步裸键/JSONPath/URL 基准两边同过 |
 | `d27aeaada` | 修复书源事件回调 `SourceCallBack.callBackBtn` 在回调 JS 抛异常时不执行默认兜底动作：用户点击「复制播放链接」（`noCall = sendToClip(url)`）、「清除缓存」（`noCall = viewModel.clearCache`）等按钮会先跑书源 `callBackJs`，只有 JS 返回非 true 才走默认兜底；原代码异常分支只写日志，一旦 `callBackJs` 有运行时/语法错误或扩展对象构造失败，默认动作也一起丢失，按钮点了毫无反应。改为统一求 `handled`（构造扩展对象与 JS 执行纳入 `runCatching`，异常记日志并回退 false，协程 `CancellationException` 继续上抛），`!handled` 统一回 Main 执行 `noCall`。真实 Rhino JS + Robolectric 测试 3 条新代码全过、旧基线 JS 抛错用例失败（true/false 两用例同过） |
@@ -177,6 +178,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `db4602e8a` 构建）：versionName `3.27.010122`，versionCode `28318`，
-  文件名 `legado-ng-feature-release-3.27.010122-vc28318.apk`，
-  APK SHA-256 `DDD60C4F094896ED2D1707BA0B130B1F702EA431E50046580FBF9332A6832C20`。
+- 2027-01-01 最新稳定包（由 `6f30861a2` 构建）：versionName `3.27.010122`，versionCode `28320`，
+  文件名 `legado-ng-feature-release-3.27.010122-vc28320.apk`，
+  APK SHA-256 `BA5A16AF2BF6336AC74D86D667B64F4675930A0F2BC7E09306B8EF54F8FCFFBB`。

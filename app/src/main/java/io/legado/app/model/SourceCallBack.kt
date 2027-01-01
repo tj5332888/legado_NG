@@ -61,8 +61,10 @@ object SourceCallBack {
             return
         }
         activity.lifecycleScope.launch(IO) {
-            val java = SourceLoginJsExtensions(activity, source,  bookType)
-            kotlin.runCatching {
+            // 回调 JS 未处理（返回非 true）或执行抛错/构造扩展对象失败时都应走默认兜底 noCall
+            // （如复制播放链接 sendToClip、清除缓存默认实现）；协程取消异常除外，必须继续向上传递。
+            val handled = kotlin.runCatching {
+                val java = SourceLoginJsExtensions(activity, source, bookType)
                 val result = runScriptWithContext {
                     source.evalJS(jsStr) {
                         put("event", event)
@@ -72,13 +74,15 @@ object SourceCallBack {
                         put("chapter", chapter)
                     }.toString()
                 }
-                if (!result.isTrue()) {
-                    withContext(Dispatchers.Main) {
-                        noCall?.invoke()
-                    }
+                result.isTrue()
+            }.onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                AppLog.put("${source.bookSourceName}\n书源执行回调事件${event}出错\n${e.localizedMessage}", e, true)
+            }.getOrDefault(false)
+            if (!handled) {
+                withContext(Dispatchers.Main) {
+                    noCall?.invoke()
                 }
-            }.onFailure {
-                AppLog.put("${source.bookSourceName}\n书源执行回调事件${event}出错\n${it.localizedMessage}", it, true)
             }
         }
     }

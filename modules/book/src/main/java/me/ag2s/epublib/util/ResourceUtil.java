@@ -77,7 +77,12 @@ public class ResourceUtil {
             return null;
         }
         MediaType mediaType = MediaTypes.determineMediaType(file.getName());
-        byte[] data = IOUtil.toByteArray(new FileInputStream(file));
+        // IOUtil.toByteArray 只复制不关流，原内联 FileInputStream 每次调用都泄漏一个文件句柄（Windows 下会锁住文件无法删除/覆盖）。
+        // 用 try-with-resources 确保读取完成或异常时都关闭自开的流。
+        byte[] data;
+        try (FileInputStream input = new FileInputStream(file)) {
+            data = IOUtil.toByteArray(input);
+        }
         return new Resource(data, mediaType);
     }
 

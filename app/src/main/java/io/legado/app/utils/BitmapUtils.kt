@@ -64,8 +64,9 @@ object BitmapUtils {
         height: Int? = null
     ): Int {
         //获取比例大小
-        val wRatio = width?.let { options.outWidth / it } ?: -1
-        val hRatio = height?.let { options.outHeight / it } ?: -1
+        // 防止调用方传入 0 或负宽高时 options.outWidth / 0 抛 ArithmeticException
+        val wRatio = width?.takeIf { it > 0 }?.let { options.outWidth / it } ?: -1
+        val hRatio = height?.takeIf { it > 0 }?.let { options.outHeight / it } ?: -1
         //如果超出指定大小，则缩小相应的比例
         return when {
             wRatio > 1 && hRatio > 1 -> max(wRatio, hRatio)
@@ -137,16 +138,31 @@ object BitmapUtils {
         width: Int,
         height: Int
     ): Bitmap? {
-        var inputStream = context.assets.open(fileNameInAssets)
-        return inputStream.use {
-            val op = BitmapFactory.Options()
-            // inJustDecodeBounds如果设置为true,仅仅返回图片实际的宽和高,宽和高是赋值给opts.outWidth,opts.outHeight;
-            op.inJustDecodeBounds = true
-            BitmapFactory.decodeStream(inputStream, null, op) //获取尺寸信息
-            op.inSampleSize = calculateInSampleSize(op, width, height)
-            inputStream = context.assets.open(fileNameInAssets)
-            op.inJustDecodeBounds = false
-            BitmapFactory.decodeStream(inputStream, null, op)
+        return decodeBitmapTwoPassFromStreams(
+            openStream = { context.assets.open(fileNameInAssets) },
+            width = width,
+            height = height
+        )
+    }
+
+    /**
+     * 两遍解码共用同一个流工厂但各自独立 use：先读尺寸关闭流，再重新开流解码像素并关闭。
+     * 杜绝原 decodeAssetsBitmap 在 inputStream.use 内重赋值 inputStream 导致第二个流泄漏的问题。
+     */
+    internal fun decodeBitmapTwoPassFromStreams(
+        openStream: () -> InputStream,
+        width: Int,
+        height: Int?
+    ): Bitmap? {
+        val op = BitmapFactory.Options()
+        op.inJustDecodeBounds = true
+        openStream().use { boundsStream ->
+            BitmapFactory.decodeStream(boundsStream, null, op)
+        }
+        op.inSampleSize = calculateInSampleSize(op, width, height)
+        op.inJustDecodeBounds = false
+        return openStream().use { decodeStream ->
+            BitmapFactory.decodeStream(decodeStream, null, op)
         }
     }
 

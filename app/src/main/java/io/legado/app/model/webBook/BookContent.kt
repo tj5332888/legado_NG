@@ -70,9 +70,11 @@ object BookContent {
             book, baseUrl, redirectUrl, body, contentRule, bookChapter, bookSource, mNextChapterUrl
         )
         contentList.add(contentData.first)
-        if (contentData.second.size == 1) {
+        // 先过滤掉当前页自身链接、下一章链接、空/javascript 链接并对重复链接去重，再决定单链或多页并发抓取
+        val subPageUrls = selectContentNextUrls(contentData.second, redirectUrl, mNextChapterUrl)
+        if (subPageUrls.size == 1) {
             val webJs = contentRule.webJs
-            var nextUrl = contentData.second[0]
+            var nextUrl = subPageUrls[0]
             while (nextUrl.isNotEmpty() && !nextUrlList.contains(nextUrl)) {
                 if (!mNextChapterUrl.isNullOrEmpty()
                     && NetworkUtils.getAbsoluteURL(redirectUrl, nextUrl)
@@ -100,10 +102,10 @@ object BookContent {
                 }
             }
             Debug.log(bookSource.bookSourceUrl, "◇本章总页数:${nextUrlList.size}")
-        } else if (contentData.second.size > 1) {
-            Debug.log(bookSource.bookSourceUrl, "◇并发解析正文,总页数:${contentData.second.size}")
+        } else if (subPageUrls.size > 1) {
+            Debug.log(bookSource.bookSourceUrl, "◇并发解析正文,总页数:${subPageUrls.size}")
             flow {
-                for (urlStr in contentData.second) {
+                for (urlStr in subPageUrls) {
                     emit(urlStr)
                 }
             }.mapAsync(AppConfig.threadCount) { urlStr ->
@@ -113,16 +115,20 @@ object BookContent {
                     ruleData = book,
                     coroutineContext = currentCoroutineContext()
                 )
-                val res = analyzeUrl.getStrResponseAwait() //控制并发访问
-                analyzeContent(
-                    book, urlStr, res.url, res.body!!, contentRule,
-                    bookChapter, bookSource, mNextChapterUrl,
-                    getNextPageUrl = false,
-                    printLog = false
-                ).first
+                // 与单链分支保持一致传入 contentRule.webJs，避免分页漏掉需要 WebView JS 渲染的正文
+                val res = analyzeUrl.getStrResponseAwait(jsStr = contentRule.webJs) //控制并发访问
+                // 单页 body 为空时返回空串并在收集时跳过，不用 res.body!! 抛 NPE 拖垮整章正文
+                res.body?.let { pageBody ->
+                    analyzeContent(
+                        book, urlStr, res.url, pageBody, contentRule,
+                        bookChapter, bookSource, mNextChapterUrl,
+                        getNextPageUrl = false,
+                        printLog = false
+                    ).first
+                }.orEmpty()
             }.collect {
                 currentCoroutineContext().ensureActive()
-                contentList.add(it)
+                if (it.isNotBlank()) contentList.add(it)
             }
         }
         val subContentRule = contentRule.subContent
@@ -262,4 +268,34 @@ object BookContent {
         }
         return Pair(content, nextUrlList)
     }
+}
+
+/**
+ * 过滤正文 nextContentUrl 规则给出的候选子页链接：
+ * - 排除当前页自身链接（防止分页栏「第1页(当前页)、第2页、第3页」把当前正文重复抓拼一遍）；
+ * - 排除下一章链接（与单链循环里的下一章防越界判断保持一致）；
+ * - 排除空链接与 javascript: 伪链接，并按绝对地址去重保序。
+ */
+internal fun selectContentNextUrls(
+    rawUrls: List<String>,
+    currentUrl: String,
+    nextChapterUrl: String?
+): List<String> {
+    val absCurrent = runCatching { NetworkUtils.getAbsoluteURL(currentUrl, currentUrl) }
+        .getOrDefault(currentUrl.trim())
+    val absNextChapter = nextChapterUrl?.takeIf { it.isNotBlank() }?.let { ncu ->
+        runCatching { NetworkUtils.getAbsoluteURL(currentUrl, ncu) }.getOrDefault(ncu.trim())
+    }
+    val seen = LinkedHashSet<String>()
+    val result = ArrayList<String>()
+    for (raw in rawUrls) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) continue
+        val abs = runCatching { NetworkUtils.getAbsoluteURL(currentUrl, trimmed) }.getOrDefault(trimmed)
+        if (abs.isBlank()) continue
+        if (trimmed == currentUrl || abs == absCurrent) continue
+        if (absNextChapter != null && (trimmed == nextChapterUrl || abs == absNextChapter)) continue
+        if (seen.add(abs)) result.add(trimmed)
+    }
+    return result
 }

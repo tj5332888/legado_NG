@@ -215,11 +215,9 @@ class AnalyzeUrl(
             val matcher = pagePattern.matcher(ruleUrl)
             while (matcher.find()) {
                 val pages = matcher.group(1)!!.split(",")
-                ruleUrl = if (page < pages.size) { //pages[pages.size - 1]等同于pages.last()
-                    ruleUrl.replace(matcher.group(), pages[page - 1].trim { it <= ' ' })
-                } else {
-                    ruleUrl.replace(matcher.group(), pages.last().trim { it <= ' ' })
-                }
+                // 原条件只判断了 page < pages.size，page<=0 时会访问 pages[-1] 越界崩溃；统一安全夹取下标
+                val safeIndex = (page - 1).coerceIn(0, pages.lastIndex)
+                ruleUrl = ruleUrl.replace(matcher.group(), pages[safeIndex].trim { it <= ' ' })
             }
         }
     }
@@ -254,7 +252,9 @@ class AnalyzeUrl(
                     }
                 }
                 option.getHeaderMap()?.forEach { entry ->
-                    headerMap[entry.key.toString()] = entry.value.toString()
+                    // value 为 null 时不应写成字面字符串 "null" 发给服务器，直接跳过该 header 项
+                    val value = entry.value?.toString() ?: return@forEach
+                    headerMap[entry.key.toString()] = value
                 }
                 option.getBody()?.let {
                     body = it
@@ -316,8 +316,8 @@ class AnalyzeUrl(
         val checkEncoded = charset.isNullOrEmpty()
         val charset = when {
             charset.isNullOrEmpty() -> Charsets.UTF_8
-            charset == "escape" -> null
-            else -> charset(charset)
+            charset.equals("escape", ignoreCase = true) -> null
+            else -> runCatching { charset(charset) }.getOrDefault(Charsets.UTF_8)
         }
         if (isQuery && charset != null) {
             if (NetworkUtils.encodedQuery(params)) {
@@ -884,9 +884,14 @@ class AnalyzeUrl(
         }
 
         fun useWebView(): Boolean {
-            return when (webView) {
-                null, "", false, "false" -> false
-                else -> true
+            // JSON 数值 0（Gson 解析为 Int/Double）原会走 else 误判为 true；统一按 Boolean/Number/字符串语义判断
+            return when (val v = webView) {
+                null -> false
+                is Boolean -> v
+                is Number -> v.toInt() != 0
+                else -> v.toString().trim().let {
+                    it.isNotEmpty() && !it.equals("false", ignoreCase = true) && it != "0"
+                }
             }
         }
 
@@ -957,7 +962,7 @@ class AnalyzeUrl(
         }
 
         fun setServerID(value: String?) {
-            serverID = if (value.isNullOrBlank()) null else value.toLong()
+            serverID = if (value.isNullOrBlank()) null else value.trim().toLongOrNull()
         }
 
         fun getServerID(): Long? {
@@ -965,7 +970,7 @@ class AnalyzeUrl(
         }
 
         fun setWebViewDelayTime(value: String?) {
-            webViewDelayTime = if (value.isNullOrBlank()) null else value.toLong()
+            webViewDelayTime = if (value.isNullOrBlank()) null else value.trim().toLongOrNull()
         }
 
         fun getWebViewDelayTime(): Long? {

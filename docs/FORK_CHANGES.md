@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `22fd594bc` | 修复图片工具两处 bug：① `Bitmap.getMeanColor`（阅读背景图取平均色 `ReadBookConfig.bgMeanColor` 与 `ReadBackgroundColorPicker` 调用）采样坐标 `(i * width / 100f).roundToInt()` 在图片宽/高 **≤ 50px** 时 `i=99` 四舍五入恰好等于 `width`/`height` 越界值，`getPixel` 抛 `IllegalArgumentException`（基线实测 `y must be < bitmap.height()`）——坐标加 `coerceIn(0, width-1)`/`height-1` 夹紧，其余采样与均值公式不变。② `SvgUtils.getSize(filePath)` 和 `createBitmap(filePath)` 内部开的 `FileInputStream` 从不关闭（`BookHelp`/`ImageProvider` 每次检查图片都调，泄漏 fd）——新增 `withSvgFileStream` 让 `filePath` 重载用 `.use` 关自己开的流；`InputStream` 参数重载由调用方管流保持不关。另核查上轮 WebDAV 下游 `RemoteBookWebDav`/`AppWebDav` 只消费 `isDir`/`displayName` 完全兼容，HapeLee PR `#2829` 仍为 OPEN 无新提交。Robolectric 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `4fcbe5167` | 修复 WebDAV 响应解析与目录存在判断多处真实 bug（受 HapeLee 新 PR `#2829` 启发核查 NG 自身实现并按 NG 语义适配，非照搬）：① `JsoupExtensions.findNSPrefix` 用 `key.substring(6)` 只收 `xmlns:p="DAV:"` 前缀声明，漏掉标准默认命名空间 `xmlns="DAV:"`；`findNS` 只比标签前缀字符串不解析真实命名空间 URI；叠加 `parseBody` 在 try 块外 `findNS("href", ns)[0]`——混合前缀下缺匹配 href 直接抛 `IndexOutOfBoundsException: Index 0 out of bounds for length 0`（基线实测落在 `WebDav.kt:196`），纯默认命名空间整表返回 0 条（基线实测）。新增 `WebDavResponseParser.kt` 用 namespace-aware DOM 按真实 `namespaceURI="DAV:"` + `localName` 解析直接子元素、只收状态 200 的 propstat、跳过无 href/全失败项、禁 DTD/外部实体防 XXE，完整保留 NG 的 `fullURL` 原始百分号编码与显示名解码及 `isDir` 兼容。② `exists()` 原只看外层 HTTP `isSuccessful`——服务器返回外层 207 内嵌 `404 Not Found` 时误判目录已存在，导致 `makeAsDir()` 跳过 MKCOL 不建备份目录；改为同时校验内部解析出有效 200 条目（本地 HttpServer 真实 HTTP 测试验证基线内层 404 返回 true 失败、新代码正确 false）。Robolectric 测试 3 条新代码全过、旧基线 3/3 全败 |
 | `f4d1625ae` | 修复 `BitmapUtils` 两处 bug：① `decodeAssetsBitmap` 在 `inputStream.use { ... }` 闭包内把第二次新开的流重赋值给 `inputStream`——`use` 只关调用时捕获的第一条流，第二条 `AssetInputStream` 解码完从不关闭泄漏 native asset 句柄（基线实测 2 条流只关闭 1 条）。抽 `decodeBitmapTwoPassFromStreams(openStream, ...)` 让尺寸探测流与像素解码流各自独立 `use` 关闭。② `calculateInSampleSize` 对请求宽/高为 0 直接 `outWidth / 0` 抛 `ArithmeticException: / by zero`（基线反射实测），加 `it > 0` 过滤非正尺寸视为未指定。Robolectric 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `65b7c366c` | 修复阅读器 `TextPage.getPosByLineColumn`（被 `ContentTextView` 文本选择起始位置与 `ReadView` 章节跳转调用）越界崩溃：① 空页或未排版行列表时 `maxIndex = min(lineIndex, lineSize - 1)` 为 -1 直接读 `textLines[-1]` 越界；② 传入负 `lineIndex`（选区起点落在本页上方）同样负索引越界（基线实测抛 `Index -3 out of bounds for length 2`）；③ `0 until columnIndex` 访问 `columns[index]` 不查上界，`columnIndex` 超列数时抛越界。修复为空页返回 0、`lineIndex` 与列循环上界分别 `coerceIn` 夹紧（超尾列号正常算到行尾），正常区间换算完全不变。诚实记录：同轮对共享 `readProgressFormatter` 的 locale/并发改动因基线未复现（并发用例旧代码也全过）且避免浮点精度变化已完整回滚，仅保留并发测试作回归保护 |
@@ -168,6 +169,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `4fcbe5167` 构建）：versionName `3.27.010120`，versionCode `28300`，
-  文件名 `legado-ng-feature-release-3.27.010120-vc28300.apk`，
-  APK SHA-256 `3677ADE8D38F5EEBF5F7FD07F1669AD2888FDD1B9156B31813693F3327D0EF7B`。
+- 2027-01-01 最新稳定包（由 `22fd594bc` 构建）：versionName `3.27.010120`，versionCode `28302`，
+  文件名 `legado-ng-feature-release-3.27.010120-vc28302.apk`，
+  APK SHA-256 `AF5302197B24BD92DE167A8A7BB8160B37C88A65D1E9289520681CC1823D5633`。

@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `d4272b7b5` | **AI 设置 → 搜索服务整合 DSH `dsh-free-search` 插件（v1.8.1）**：新增 6 个免 Key 服务——`免费聚合搜索`（自动回退链：DuckDuckGo HTML → Bing 网页 → AnySearch 免费档 → SearXNG 公共实例 → Exa 匿名 MCP，自动跳过报错/限流/无关缓存页并按 URL 去重）及独立直连引擎 `DuckDuckGo`、`DuckDuckGo Lite`、`Bing 网页`、`AnySearch 免费档`（Key 被 401/403 拒绝自动忽略回退匿名档）、`SearXNG 元搜索`（默认插件 6 个公共实例自动故障转移、支持自定义逗号分隔实例）。原生移植插件的 `uddg`/`bing ck/a`（`u` base64url `a1`）链接解包与 `looksRelevant` 词面重叠无关结果过滤；免 Key 服务同样支持 `search_web` 与 `read_web_url`（Jsoup 正文抽取），测试调试面板可直接免 Key 搜索/抓网页。`available` 对 `keyless` 不再要求 API Key，UI 卡片不再误显缺 Key 警告，附 6 篇帮助文档与中英文字符串。测试：新增纯 JUnit 7 条 + 既有外置搜索 25 条 + 编解码 12 条 + 配置页 UI 交互与全部 11 个服务帮助资产校验 12 条共 56 条全过，`verifyNgDesignSystem` 通过 |
 | `f40d06b85` | 修复 epublib 四个域模型类小问题集合：① `MediaTypes.determineMediaType` 剥离 `?query`/`#fragment` 再判后缀（`cover.png?w=200` 原误判为 `UNKNOWN`，基线实测），且不再让 `UNKNOWN` 的空后缀 `""` 匹配 `null` 输入（保留未知非空扩展名回退 `UNKNOWN` 契约防止 `PackageDocumentWriter` 跳过漏打包）；② `getMediaTypeByName` 增加 trim + `Locale.ROOT` 小写兜底索引（OPF `media-type="IMAGE/JPEG"` 原查不到，MIME 按 RFC 2045 大小写不敏感）；③ `Guide` 封面查找原 `coverPageIndex` 初值误写 `-1` 跳过初始化且 `getReferences()` 外部直接增删后缓存过期，改为每次实时定位并防 null type、大小写不敏感（基线实测外部 add 封面返回 null）；④ `GuideReference` 的 `type.toLowerCase()` 改 `Locale.ROOT`（土耳其语 `INDEX`→`ındex` 基线实测）及 `MediaType.equals` 判 `name==null` 防空指针。纯 JUnit 4 条新代码全过、基线 4 条全败 |
 | `dce5342de` | 修复 epublib `Resource.getReader` 编码误判与空值 NPE：原把 `inputEncoding` 直接作为 `XmlStreamReader` 第二参数 `httpContentType` 传入——该方法只从 `; charset=` 参数提编码，而 `ResourcesLoader` 设的是 `"GBK"`/`"gb2312"` 裸编码名（无 XML prolog 时回退 UTF-8），导致非 UTF-8 中文正文读出乱码（基线实测 `中文正文测试`→`�������Ĳ���`）。现裸编码名自动包装为 `application/xml; charset="..."`（已含完整 Content-Type 的原样透传）。另修 `getSize()`/`getReader()` 在 `data==null` 时 NPE（改按 0 字节处理）、`href==null` 时 `hashCode()`/`equals()` NPE（未设 href 回退实例身份保证 HashSet 不崩且契约一致）。纯 JUnit 测试 4 条新代码全过、基线 3 条失败 |
 | `8343c3a89` | 修复 epublib `Resources.add` 与 `TableOfContents` 边界 bug：① 重复 `add` 同一 `Resource` 实例时未先清它在 `resourcesById` 里的旧映射，导致 `fixResourceId` 把自身 id 当冲突改名（基线实测 `ch1`→`item_1`），外部 `setId` 后再 add 也会残留旧 id 幽灵映射；现先移除该对象全部旧 id 映射再分配。② `TableOfContents.addSection(path, separator)` 用 `String.split(separator)` 把分隔符当正则——`"."`/`"|"` 切出空数组静默丢目录项，首尾分隔符生成 `""` 空标题根节点；改为 `Pattern.quote` 字面量切分并过滤空段。③ `int[]` 下标负值由裸 `IOOBE` 改为返回 null。另核实 `calculateDepth` 树高计算精确无误不动。纯 JUnit 测试 4 条新代码全过、基线 4 条全失败 |
@@ -198,6 +199,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `f40d06b85` 构建）：versionName `3.27.010203`，versionCode `28360`，
-  文件名 `legado-ng-feature-release-3.27.010203-vc28360.apk`，
-  APK SHA-256 `38382BA42A4712CA5D9674E8BCCF53796FCF0F3800B536D52FA72BF5415E4744`。
+- 2027-01-02 最新稳定包（由 `d4272b7b5` 构建）：versionName `3.27.010204`，versionCode `28362`，
+  文件名 `legado-ng-feature-release-3.27.010204-vc28362.apk`，
+  APK SHA-256 `F647EAF1C376D5DDD7AB4FF5A5AFD18AA45A1991E487DB2E2213A8032ED91205`。

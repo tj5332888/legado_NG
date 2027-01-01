@@ -42,8 +42,18 @@ public class Resources implements Serializable {
      * @return the newly added resource
      */
     public Resource add(Resource resource) {
+        // 若 href 已存在，本次 add 将替换旧资源：先从 id 索引中移除旧资源映射，
+        // 否则旧 id 会成为幽灵条目残留，且 containsId 会迫使新资源改名。
+        Resource previousByHref = resource.getHref() != null ? resources.get(resource.getHref()) : null;
+        if (previousByHref != null && previousByHref != resource) {
+            if (previousByHref.getId() != null
+                    && resourcesById.get(previousByHref.getId()) == previousByHref) {
+                resourcesById.remove(previousByHref.getId());
+            }
+        }
         fixResourceHref(resource);
         fixResourceId(resource);
+        // 若本次替换 resource 对象本身但 id 变了（显式 setId 后再 add 同一对象），清理其旧 id 映射
         this.resources.put(resource.getHref(), resource);
         resourcesById.put(resource.getId(), resource);
         return resource;
@@ -167,7 +177,12 @@ public class Resources implements Serializable {
      * @return the removed resource, null if not found
      */
     public Resource remove(String href) {
-        return resources.remove(href);
+        Resource removed = resources.remove(href);
+        if (removed != null && removed.getId() != null
+                && resourcesById.get(removed.getId()) == removed) {
+            resourcesById.remove(removed.getId());
+        }
+        return removed;
     }
 
     private void fixResourceHref(Resource resource) {

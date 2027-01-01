@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `4688dc0ca` | 修复文件编码探测 `EncodingDetect.getEncode(file)` 采样丢字节导致乱码（自原版 Legado 带入）：原 `getFileBytes` 每次只读 1 字节到 `byteArray[pos]`，却只在字节 `< 0`（`>= 0x80`）时才推进 `pos`——所有 ASCII 字节（包括 UTF-16LE 的 `0x00` 零字节、英文/换行）全被反复覆盖丢弃，纯 ASCII 文件甚至返回空样本；把残缺样本交给 ICU4J 后误判编码，调用方（JS 书源扩展 `readTxtFile`、文件夹 TXT 合并 `readFolderTextContents`）按错误编码解码完整文件即出乱码/NUL 夹杂。基线实测同一无 BOM UTF-16LE 文本字节数组重载识别 `UTF-16LE` 正确、文件重载误判 `UTF-8`。改为正常批量读取前 8000 字节并累加 `pos`。纯 JUnit 新 3 条 + 既有编码 3 条新代码 6/6 全过、基线 UTF-16LE 文件用例失败 |
 | `794c0282b` | 修复 WebDAV Depth:0 查询把 200 子项误当目标导致 `exists()` / `getWebDavFile()` 误判（对照 HapeLee `#2829` 调研）：NG 的 `parseWebDavEntries` 已做命名空间 DOM 解析与只取 200 propstat，但跳过了无 200 属性组的目标项——`exists()` 用 `isNotEmpty()` 判断，目标 403/404 时只要 Multi-Status 里附带任何 200 子项就误判目录存在（使 `makeAsDir` 跳过 MKCOL、上传失败）；`getWebDavFile()` 用 `firstOrNull()`，目标被跳过或排在子项后面（RFC 4918 不保证目标排第一）时返回子项的路径/名称/大小冒充目标（影响远程书元数据与 `WebDavBookUpload` 的版本冲突检查）。修复为新增 `isRequestedDavTarget`（与 `listFiles` 一致的 OkHttp URL 路径段匹配）按目标自身 URL 匹配。Robolectric 6 条新代码全过、基线 2 条新用例失败 |
 | `ec0969a26` | 修复 JS 书源仅修改点评规则 `ruleReview` 时保存被静默丢弃：`JsSourceUpsert.save` 在 `prepareForSave` 判为未变更时直接 `return old`（既不写数据库也不刷新 `lastUpdateTime`），而判变更的 `equalIgnoringManagedUpdateTime` 比了 `exploreScreen`/`eventListener`/`customButton` 却漏了 `ruleReview`（`BookSource.equal` 本身也不比它，编辑页的 `hasSameEditorConfiguration` 专门补了它）。补上与编辑器一致的空值规范化比较 `(ruleReview ?: ReviewRule()) == (...)`，既识别真实变更落库，又保持 `null` 与默认空规则视为未变。纯 JUnit 2 条新代码全过、基线变更用例失败 |
 | `79d8e493c` | 往返测试（`EpubWriter` 导出 → NG 严格解析器 `EpubPackageParser` 读回）抓到 **NG 自己导出的 EPUB3 被 NG 自己拒读**：`EpubFormatException: Duplicate manifest id: htmltoc`。原因是 `PackageDocumentWriter.writeManifest` 对 EPUB3 硬编码先写一个 `id="htmltoc"` 导航项，下面循环又遍历 `book.getResources()` 里的 `tocResource` 再写一次（`writeItem` 只跳过 `mediaType == NCX` 的 EPUB2 tocResource，EPUB3 的 `tocResource` 是 `application/xhtml+xml` 不被跳过）；同时 `writeItem` 从不输出 `resource.getProperties()`，`properties="nav"` 及 `mathml`/`svg` 等资源属性全部丢失。修复为 EPUB3 移除硬编码重复项统一由循环按实际 `tocResource` 写出，`writeItem` 补写非空 `properties` 属性。测试新往返 2 条（含 `<span>` 纯卷父节点层级标题读回与 properties 断言）+ 既有 5 条共 7 条新代码全过、基线 1 条往返失败 |
@@ -208,6 +209,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `794c0282b` 构建）：versionName `3.27.010206`，versionCode `28380`，
-  文件名 `legado-ng-feature-release-3.27.010206-vc28380.apk`，
-  APK SHA-256 `C5EC1AC7E3FBDC6412F0E0FA3BF351F99186C3DCFDEF75A17464C234645745F5`。
+- 2027-01-02 最新稳定包（由 `4688dc0ca` 构建）：versionName `3.27.010206`，versionCode `28382`，
+  文件名 `legado-ng-feature-release-3.27.010206-vc28382.apk`，
+  APK SHA-256 `00CD0D25A407F76DF5E59C62749CC214E5004C85F806C3BAE60357E16E814DAB`。

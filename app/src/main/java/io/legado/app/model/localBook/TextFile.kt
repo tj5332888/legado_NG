@@ -145,12 +145,9 @@ class TextFile(private var book: Book) {
             var length: Int
             var lastChapterWordCount = 0
             val buffer = ByteArray(bufferSize)
-            var bufferStart = 3
-            bis.read(buffer, 0, 3)
-            if (Utf8BomUtils.hasBom(buffer)) {
-                bufferStart = 0
-                curOffset = 3
-            }
+            val (prefixOffset, prefixLen) = prepareTextFileBomPrefix(bis, buffer)
+            curOffset = prefixOffset
+            var bufferStart = prefixLen
             //获取文件中的数据到buffer，直到没有数据为止
             while (bis.read(
                     buffer, bufferStart, bufferSize - bufferStart
@@ -380,14 +377,12 @@ class TextFile(private var book: Book) {
             val buffer = ByteArray(bufferSize)
             var bufferStart = 3
             if (fileStart == 0L) {
-                bis.read(buffer, 0, 3)
-                if (Utf8BomUtils.hasBom(buffer)) {
-                    bufferStart = 0
-                    curOffset = 3
-                }
+                val (prefixOffset, prefixLen) = prepareTextFileBomPrefix(bis, buffer)
+                curOffset = prefixOffset
+                bufferStart = prefixLen
             } else {
-                bis.skip(fileStart)
-                curOffset = fileStart
+                // 循环精确跳过 fileStart 字节（InputStream.skip 可能短跳或返回 0），按实际到达位置记账
+                curOffset = skipInputBytesFully(bis, fileStart)
                 bufferStart = 0
             }
             //获取文件中的数据到buffer，直到没有数据为止
@@ -622,4 +617,39 @@ internal fun readExactBytesAt(input: InputStream, start: Long, count: Int): Byte
         offset += read
     }
     return if (offset == count) buffer else buffer.copyOf(offset)
+}
+
+/**
+ * 精确读取流起始最多 3 字节检测 UTF-8 BOM，返回 Pair(文件字节起始偏移, buffer 内预置有效字节数)。
+ * - 有 BOM：流已消费 3 字节 BOM，返回 3L to 0，后续从 buffer[0] 继续读即为 BOM 后正文；
+ * - 无 BOM：把实际读到的 prefix 字节放回 buffer[0..size)，返回 0L to prefix.size，保持字节无缝拼接；
+ * - 用 readExactBytesAt 循环读满 3 字节，杜绝单次 read 短读导致 BOM 漏判并留下 0 字节空洞。
+ */
+internal fun prepareTextFileBomPrefix(input: InputStream, buffer: ByteArray): Pair<Long, Int> {
+    val prefix = readExactBytesAt(input, 0, minOf(3, buffer.size))
+    return if (prefix.size == 3 && Utf8BomUtils.hasBom(prefix)) {
+        3L to 0
+    } else {
+        if (prefix.isNotEmpty()) prefix.copyInto(buffer, 0)
+        0L to prefix.size
+    }
+}
+
+/**
+ * 循环跳过最多 [bytes] 字节直到跳满或流结束，返回实际跳过的字节数（skip 返回 0 时单字节读兜底）。
+ */
+internal fun skipInputBytesFully(input: InputStream, bytes: Long): Long {
+    if (bytes <= 0L) return 0L
+    var skippedTotal = 0L
+    while (skippedTotal < bytes) {
+        val skipped = input.skip(bytes - skippedTotal)
+        if (skipped > 0L) {
+            skippedTotal += skipped
+        } else {
+            val one = input.read()
+            if (one < 0) break
+            skippedTotal++
+        }
+    }
+    return skippedTotal
 }

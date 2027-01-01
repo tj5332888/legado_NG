@@ -194,7 +194,9 @@ object NetworkUtils {
         if (url.startsWith("http://", true)
             || url.startsWith("https://", true)
         ) {
-            val index = url.indexOf("/", 9)
+            // 原 indexOf("/", 9) 写死偏移 9：http:// 只有 7 个字符，短主机如 http://a/x 的 '/' 在索引 8 会被跳过
+            val schemeEnd = if (url.startsWith("https://", true)) 8 else 7
+            val index = url.indexOf('/', schemeEnd)
             return if (index == -1) {
                 url
             } else url.substring(0, index)

@@ -59,6 +59,9 @@ public class TitledResourceReference extends ResourceReference
      * otherwise it returns the resource href + '#' + the fragmentId.
      */
     public String getCompleteHref() {
+        if (resource == null || resource.getHref() == null) {
+            return "";
+        }
         if (StringUtil.isBlank(fragmentId)) {
             return resource.getHref();
         } else {

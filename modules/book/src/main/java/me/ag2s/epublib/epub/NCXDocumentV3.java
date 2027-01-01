@@ -428,13 +428,11 @@ public class NCXDocumentV3 {
                                       XmlSerializer serializer) throws IOException {
         writeOlStart(serializer);
         for (TOCReference tocReference : tocReferences) {
-            if (tocReference.getResource() == null) {
-                playOrder = writeNavPoints(tocReference.getChildren(), playOrder,
-                        serializer);
+            if (tocReference == null) {
                 continue;
             }
-
-
+            // 无直接链接的分组父节点（resource == null）也必须输出 <li><span>标题</span><ol>…</ol></li>：
+            // 原先跳过节点并把子节点直接包进裸 <ol> 塞进父 <ol>（缺 <li> 包裹违反 EPUB3 nav 规范，且丢失父级标题）。
             writeNavPointStart(tocReference, serializer);
 
             playOrder++;

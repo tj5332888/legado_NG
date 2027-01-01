@@ -229,7 +229,8 @@ public class PackageDocumentWriter extends PackageDocumentBase {
     private static void writeGuideReference(GuideReference reference,
                                             XmlSerializer serializer)
             throws IllegalArgumentException, IllegalStateException, IOException {
-        if (reference == null) {
+        // reference.getResource() 为 null 时不能生成没有有效目标 href 的 <reference>（原 getCompleteHref 会 NPE）
+        if (reference == null || reference.getResource() == null) {
             return;
         }
         serializer.startTag(NAMESPACE_OPF, OPFTags.reference);

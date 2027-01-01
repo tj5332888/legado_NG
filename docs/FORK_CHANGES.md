@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `02253171c` | 修复规则版 RSS 解析 `RssParserByRule.getItem` 相对封面图基准地址错误：原用 `NetworkUtils.getAbsoluteURL(sourceUrl, it)` 把相对封面图拼到书源配置根 `rssSource.sourceUrl` 上，当书源根域名/目录与实际订阅页（重定向后 `redirectUrl` 或请求 `sortUrl`）不一致时封面拼到错误域名加载失败（基线实测拼出 `config-source.example.com` 而非 feed 文档所在 `cdn.example.com/dir/` 或 `origin.example.com/list/`）。改为传入 `feedBaseUrl = redirectUrl.ifBlank { sortUrl }` 解析图片地址；刻意不用 `getString(ruleImage, isUrl=true)`（查证其对空结果会返回 `baseUrl` 给无封面文章配假封面），保留原规则字符串解析与 `isNotEmpty()` 判断使无封面保持 null。Robolectric 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `957763d77` | 修复默认 RSS 解析 `RssParserDefault.getImageUrl` 封面缩略图漏提取：原标签正则 `<img [^>]*>` 强制 `<img` 后紧跟普通空格（遇换行/tab 属性分隔漏匹配），且 src 只认双引号 `src="..."`（标准单引号 `src='...'` 提取结果为 null，基线实测失败）；改为 `<img\\b[^>]*>` 与带 `\\b` 的单双引号 `src` 匹配，避免 `data-src` 抢匹配。另诚实记录：同轮怀疑的 `pubDate` 分支跨 `</item>` 丢文章假设经旧代码基线验证未复现（原代码 3 篇全解析出），已干净回滚 `pubDate` 部分只保留本条有效修复（该用例留作回归保护新旧同过）。外部：HapeLee 合并 PR `#2818` 已完整核查，其空章名去重守卫与书源校验有界并发在 NG 均已具备，其余 Compose/Nav 为其专有 UI 不适用 |
 | `d44265ec3` | 修复旧版书源导入 `ImportOldData.toNewUrl` 解析老格式 `url|charset=utf-8` 后缀段直接 `urlList[1].split("=")[1]`——遇到裸编码简写 `|utf-8` 或末尾多打的裸 `|` 时 `split("=")` 只有 1 个元素，抛 `IndexOutOfBoundsException: Index: 1, Size: 1`（基线反射实测栈落在 `ImportOldData.kt:337`），导致 `toNewUrls` 整批书源 URL 转换失败。改为安全解析等号两侧或裸简写、空段跳过，POST `@body` 拆段改用独立 `postList` 变量。纯 JVM 测试 2 条新代码全过、旧基线异常用例精确越界失败（常规 POST 用例两边同过） |
 | `b49f2a0f4` | 修复 `McpTextSanitizer.forModel`（MCP 章节正文 + AI 场景插图提示词/分镜/角色卡候选共 6+ 处调用）图片清洗两处 bug：① `<img>` 正则 `[^>]*` 被 `alt="3 > 2"` 这类引号内含 `>` 的属性值提前截断——半截标签 alt 无闭合引号提取不到返回 `[图片]`，残留 ` 2">` HTML 尾巴混进正文（基线实测输出 `前文 [图片] 2"> 后文`）；改为引号感知的 `(?:[^>"']|"[^"]*"|'[^']*')*` 标签体完整匹配普通与 data:image 图片标签。② alt 提取正则 `\balt` 在 `data-alt` 的连字符后同样成立，把 `data-alt` 值误当 alt（基线实测期望 `[图片]` 返回 `伪替代文字`）——改为 `(?:^|\s)alt` 要求属性名前为空白或串首。纯 JVM 测试 2 条新代码全过、旧基线 2/2 全败 |
@@ -164,6 +165,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `957763d77` 构建）：versionName `3.27.010119`，versionCode `28292`，
-  文件名 `legado-ng-feature-release-3.27.010119-vc28292.apk`，
-  APK SHA-256 `1FE87D89D537461C023A8A31FA12BBFD6FAB05086EAF9A8F0DBAFF2B08202CBD`。
+- 2027-01-01 最新稳定包（由 `02253171c` 构建）：versionName `3.27.010119`，versionCode `28294`，
+  文件名 `legado-ng-feature-release-3.27.010119-vc28294.apk`，
+  APK SHA-256 `FD4CFD8F6B447481F106802BC90DB92091DD228D397143573B7C058E9CAFF720`。

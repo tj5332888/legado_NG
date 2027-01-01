@@ -86,22 +86,29 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { block ->
 
 }
 
+private fun safeCharset(name: String?): Charset? {
+    if (name.isNullOrBlank()) return null
+    return runCatching { Charset.forName(name.trim()) }.getOrNull()
+}
+
 fun ResponseBody.text(encode: String? = null): String {
     val responseBytes = Utf8BomUtils.removeUTF8BOM(bytes())
-    var charsetName: String? = encode
 
-    charsetName?.let {
-        return String(responseBytes, Charset.forName(charsetName))
-    }
+    // 显式指定编码（书源 charset 规则）：容忍首尾空格，非法/不支持编码名回退继续探测而不是抛异常中断请求
+    safeCharset(encode)?.let { return String(responseBytes, it) }
 
     //根据http头判断
     contentType()?.charset()?.let { charset ->
         return String(responseBytes, charset)
     }
 
-    //根据内容判断
-    charsetName = EncodingDetect.getHtmlEncode(responseBytes)
-    return String(responseBytes, Charset.forName(charsetName))
+    //根据内容判断：getHtmlEncode 优先返回网页 <meta charset> 原样字符串，网页标签笔误（如 uft-8）不可直接 forName
+    val htmlGuess = EncodingDetect.getHtmlEncode(responseBytes)
+    safeCharset(htmlGuess)?.let { return String(responseBytes, it) }
+
+    // meta 声明编码非法时回退 ICU 字节探测，最后兜底 UTF-8
+    safeCharset(EncodingDetect.getEncode(responseBytes))?.let { return String(responseBytes, it) }
+    return String(responseBytes, Charsets.UTF_8)
 }
 
 /**
@@ -133,8 +140,9 @@ internal fun Response.decompressForText(): Response {
 }
 
 fun ResponseBody.decompressed(): ResponseBody {
-    val contentType = contentType()?.toString()
-    if (contentType != "application/zip") {
+    // Content-Type 可能带参数（application/zip;...）或使用 Windows/IIS 常见的 application/x-zip-compressed
+    val mime = contentType()?.let { "${it.type}/${it.subtype}".lowercase(Locale.ROOT) }
+    if (mime != "application/zip" && mime != "application/x-zip-compressed") {
         return this
     }
     val source = ZipInputStream(byteStream()).apply {

@@ -1,7 +1,6 @@
 package io.legado.app.model.localBook
 
 import android.net.Uri
-import android.util.Base64
 import androidx.documentfile.provider.DocumentFile
 import com.script.ScriptBindings
 import com.script.rhino.RhinoScriptEngine
@@ -45,6 +44,7 @@ import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.externalFiles
+import io.legado.app.utils.decodeDataUrl
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getFile
 import io.legado.app.utils.inputStream
@@ -531,12 +531,11 @@ object LocalBook {
                 coroutineContext = currentCoroutineContext()
             ).getInputStreamAwait()
 
-            str.isDataUrl() -> ByteArrayInputStream(
-                Base64.decode(
-                    str.substringAfter("base64,"),
-                    Base64.DEFAULT
-                )
-            )
+            str.isDataUrl() -> {
+                val bytes = str.decodeDataUrl()
+                    ?: throw NoStackTraceException("Data URL 解码失败或格式非法")
+                ByteArrayInputStream(bytes)
+            }
 
             else -> throw NoStackTraceException("在线导入书籍支持http/https/DataURL")
         }

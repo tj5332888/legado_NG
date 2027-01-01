@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `c091b054e` | 修复书源 JS 加解密与 URL 编码工具多处缺陷（多数与 LegadoTeam 上游同源）：① `JsEncodeUtils.aesEncodeToString` 名为加密却误调 `decryptStr`（改 `encryptBase64` 与 `aesBase64DecodeToString` 闭环）；`desEncodeToString` 把二进制密文直接 `String(...)` 造成不可逆字节损坏（改 `encryptBase64`）；② `aesEncodeArgsBase64Str` 注释声明 Base64 key/iv 却按原文 UTF-8 字节当密钥且与解码方法不对称，加密与解密统一改共用带合法长度兜底的 Base64 解码（兼容旧纯文本密钥）；3DES 两个 ArgsBase64 方法 IV 未做 Base64 解码导致传 Base64 IV 长度异常，统一 `decodeBlockIv(iv, 8)` 并保留 8 字节文本 IV 兼容；③ `AsymmetricCrypto` 与 `Sign` 的 `String` 密钥重载直接把 PEM/Base64 文本 `encodeToByteArray()` 当 DER 二进制导致必抛 `InvalidKeySpecException`——新增 `KeyDecoder` 支持 PEM 折行剥离、Base64/Base64Url、hex DER、可打印密钥字节数组与原始 DER；④ `EncoderUtils.escape` 对齐 ECMAScript：256..4095 码点 `%u` 补四位零（原输出非法 `%u100`）、大写 hex、不转义 `@ * _ + - . /`，`base64` 字符串显式 UTF-8。新增测试 8 条（含独立 `javax.crypto.Cipher` 交叉验证）全部通过 |
 | `c818dc0e2` | 批量修复书源字体反混淆核心 `QueryTTF`（`queryTTF`/`replaceFont`）解析缺陷：① 补齐 Format 12 解析（uint32 长度头、`{3,10}` 优先级最高、支持增补平面码点）并启用从未使用的 `pps` 子表优先级稳定排序+只补缺不覆盖（原先文件后出现的 Mac Roman/Format 0 或 Symbol 子表会覆盖正确 Unicode BMP 映射）；② 修 Format 4 缺字 `glyphIdArray=0` 仍加 `idDelta`（得负字形索引导致 `glyfArray[-6]` 越界崩溃）与缺 `& 0xFFFF` 模运算、补 `gIndex >= 0` 负索引边界；③ Format 6 过滤 `glyphId==0` 且构造反查表跳过 glyph 0，防止 `.notdef` 轮廓污染 `glyphToUnicode` 把所有缺字反查成错字；④ 修 0 轮廓字形（空格等 `numberOfContours==0` 但 loca 非空）`getGlyfById` 访问未初始化 `glyphSimple` 抛 NPE、缺 `name`/`loca` 表 `assert` 形同虚设引发 NPE；⑤ 简单轮廓 flag 重复位 `0x08` 循环越界加 `n+1 < flagLength` 截断并做逐字形/逐子表异常隔离。新增纯 JVM 合成 TTF 测试 5 条（旧代码基线 5/5 失败，修复后 5/5 通过） |
 | `961faaa98` | 修复全局 `IntJsonDeserializer`（`INITIAL_GSON` 注册给基本类型 `Int`）只认 JSON 数字、把字符串形式整数（如书源 API 返回的 `"order":"5"`、`"chapterNum":"12"`）当脏数据返回 null 导致字段静默置 0 的问题：对 `prim.isString` 增加 `trim().toIntOrNull()` 正常解析合法整数串，真正非数字字符串/布尔仍返回 null 走跳过兜底。新增纯 JVM 测试 2 条，相关共 6 条通过 |
 | `209453f33` | 修复书源 `cache.put` 缓存有效期失效两处问题：① `CacheManager.get` 命中 `memoryLruCache` 字符串时不检查 `deadline`，带 `saveTime` 的缓存进程内永不过期（过期登录态/token 一直返回旧值）——新增 `memoryDeadlines` 记录 TTL 并在内存命中时校验、过期后清内存回落数据库，纯 `putMemory` 入口保持无 TTL 语义并同步清理残留记录；② `saveTime * 1000` 以 Int 相乘，TTL 超过约 24.85 天（如常见 30 天 = 2,592,000 秒）溢出成负数导致刚写库即过期，改为 `saveTime.toLong() * 1000L`。新增 Robolectric 测试 3 条全部通过 |
@@ -123,6 +124,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `c818dc0e2` 构建）：versionName `3.27.010108`，versionCode `28210`，
-  文件名 `legado-ng-feature-release-3.27.010108-vc28210.apk`，
-  APK SHA-256 `A50157BCE4CD16EA262823D52E6850B2E06A5FA3FD6D0B98DF550DAC0F79AC1D`。
+- 2027-01-01 最新稳定包（由 `c091b054e` 构建）：versionName `3.27.010109`，versionCode `28212`，
+  文件名 `legado-ng-feature-release-3.27.010109-vc28212.apk`，
+  APK SHA-256 `87AA49584D95DC0A8B13D6B115C010F19E349528EC571DE006448CAB97DBF679`。

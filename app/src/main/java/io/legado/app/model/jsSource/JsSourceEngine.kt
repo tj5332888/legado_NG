@@ -165,13 +165,21 @@ class JsSourceEngine(
     /**
      * 仅单文件 JS 运行时可达；解开 Base64 中的 gzip/zlib 数据。未压缩输入按 UTF-8 原样返回。
      */
+    /** RFC 1950 zlib 头校验：CM=8 压缩方法、窗口 <=32K、(CMF*256+FLG) 被 31 整除且无预设字典——避免把 'x'(0x78) 开头的纯文本误判为 zlib */
+    private fun isZlibWrapped(b: ByteArray): Boolean {
+        if (b.size < 2) return false
+        val cmf = b[0].toInt() and 0xFF
+        val flg = b[1].toInt() and 0xFF
+        return (cmf and 0x0F) == 8 && (cmf ushr 4) <= 7 && ((cmf shl 8) or flg) % 31 == 0 && (flg and 0x20) == 0
+    }
+
     fun decompressBase64ToUtf8(value: String): String {
         val input = Base64.decode(value)
         val stream = when {
             input.size >= 2 && input[0] == 0x1f.toByte() && input[1] == 0x8b.toByte() ->
                 GZIPInputStream(ByteArrayInputStream(input))
 
-            input.size >= 2 && input[0] == 0x78.toByte() ->
+            isZlibWrapped(input) ->
                 InflaterInputStream(ByteArrayInputStream(input))
 
             else -> ByteArrayInputStream(input)

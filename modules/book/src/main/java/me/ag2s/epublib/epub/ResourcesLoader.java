@@ -3,6 +3,7 @@ package me.ag2s.epublib.epub;
 import android.util.Log;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Enumeration;
@@ -73,8 +74,11 @@ public class ResourcesLoader {
             if (shouldLoadLazy(href, lazyLoadedTypes)) {
                 resource = new LazyResource(resourceProvider, zipEntry.getSize(), href);
             } else {
-                resource = ResourceUtil
-                        .createResource(zipEntry.getName(), zipFileWrapper.getInputStream(zipEntry));
+                // ZipFileWrapper.getInputStream 为每个条目打开独立流（关闭它不会关闭整个 ZipFile），
+                // 读取完毕后必须关闭，避免 native Inflater 句柄/条目流泄漏。
+                try (InputStream entryStream = zipFileWrapper.getInputStream(zipEntry)) {
+                    resource = ResourceUtil.createResource(zipEntry.getName(), entryStream);
+                }
             }
 
             if (resource.getMediaType() == MediaTypes.XHTML) {

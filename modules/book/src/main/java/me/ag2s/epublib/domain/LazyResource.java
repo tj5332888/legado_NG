@@ -89,22 +89,22 @@ public class LazyResource extends Resource {
      *
      * @return The contents of the resource
      */
-    public byte[] getData() throws IOException {
+    public synchronized byte[] getData() throws IOException {
 
         if (data == null) {
 
             Log.d(TAG, "Initializing lazy resource: " + this.getHref());
 
-            InputStream in = resourceProvider.getResourceStream(this.originalHref);
-            byte[] readData = IOUtil.toByteArray(in, (int) this.cachedSize);
-            if (readData == null) {
-                throw new IOException(
-                        "Could not load the contents of resource: " + this.getHref());
-            } else {
-                this.data = readData;
+            // try-with-resources 保证 IOUtil.toByteArray 返回 null（OOM 保护）或抛异常时也必定关闭输入流
+            try (InputStream in = resourceProvider.getResourceStream(this.originalHref)) {
+                byte[] readData = IOUtil.toByteArray(in, (int) this.cachedSize);
+                if (readData == null) {
+                    throw new IOException(
+                            "Could not load the contents of resource: " + this.getHref());
+                } else {
+                    this.data = readData;
+                }
             }
-
-            in.close();
         }
 
         return data;

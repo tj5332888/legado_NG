@@ -50,7 +50,8 @@ public class ZipFileWrapper {
         if (zipFile instanceof java.util.zip.ZipFile) {
             return ((ZipFile) zipFile).getComment();
         } else if (zipFile instanceof AndroidZipFile) {
-            return ((AndroidZipFile) zipFile).getName();
+            // AndroidZipFile 不支持读取 zip 归档注释，返回 null 而非错误地返回文件路径 getName()
+            return null;
         } else {
             return null;
         }
@@ -58,10 +59,14 @@ public class ZipFileWrapper {
 
     public ZipEntryWrapper getEntry(String name) {
         checkType();
+        // 底层找不到条目时返回 null（原写法把 null 包进 ZipEntryWrapper 触发 checkType 抛
+        // "使用了不支持的类" RuntimeException，使 EpubResourceProvider 的 zipEntry==null 分支失效）
         if (zipFile instanceof java.util.zip.ZipFile) {
-            return new ZipEntryWrapper(((ZipFile) zipFile).getEntry(name));
+            java.util.zip.ZipEntry entry = ((ZipFile) zipFile).getEntry(name);
+            return entry != null ? new ZipEntryWrapper(entry) : null;
         } else if (zipFile instanceof AndroidZipFile) {
-            return new ZipEntryWrapper(((AndroidZipFile) zipFile).getEntry(name));
+            AndroidZipEntry entry = ((AndroidZipFile) zipFile).getEntry(name);
+            return entry != null ? new ZipEntryWrapper(entry) : null;
         } else {
             return null;
         }

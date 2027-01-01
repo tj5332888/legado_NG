@@ -70,7 +70,7 @@ class TextFile(private var book: Book) {
     //使用正则划分目录，每个章节的最大允许长度
     private val maxLengthWithToc = 102400
 
-    private var charset: Charset = book.fileCharset()
+    private var charset: Charset = concreteUtf16Charset(book.fileCharset())
 
 
     //选中更好的目录规则判断阈值
@@ -93,7 +93,7 @@ class TextFile(private var book: Book) {
                 if (book.charset.isNullOrBlank() || modified) {
                     book.charset = EncodingDetect.getEncode(buffer.copyOf(length))
                 }
-                charset = book.fileCharset()
+                charset = concreteUtf16Charset(book.fileCharset())
                 if (book.tocUrl.isBlank() || modified) {
                     val blockContent = String(buffer, 0, length, charset)
                     val tocRule = getTocRule(blockContent)
@@ -101,6 +101,7 @@ class TextFile(private var book: Book) {
                 }
             }
         }
+        charset = concreteUtf16Charset(charset)
         val (toc, wordCount) = analyze(book.tocUrl.split(spaceChars, limit = 2))
         book.wordCount = StringUtils.wordCountFormat(wordCount)
         toc.forEachIndexed { index, bookChapter ->
@@ -121,7 +122,7 @@ class TextFile(private var book: Book) {
         val bytes = LocalBook.getBookInputStream(book).use { input ->
             readExactBytesAt(input, start, count)
         }
-        return String(bytes, charset)
+        return String(bytes, concreteUtf16Charset(charset))
             .replace(padRegex, "　　")
     }
 
@@ -145,7 +146,10 @@ class TextFile(private var book: Book) {
             var length: Int
             var lastChapterWordCount = 0
             val buffer = ByteArray(bufferSize)
-            val (prefixOffset, prefixLen) = prepareTextFileBomPrefix(bis, buffer)
+            val bomPrep = prepareCharsetBomPrefix(bis, buffer, charset)
+            charset = bomPrep.third
+            val prefixOffset = bomPrep.first
+            val prefixLen = bomPrep.second
             curOffset = prefixOffset
             var bufferStart = prefixLen
             //获取文件中的数据到buffer，直到没有数据为止
@@ -155,10 +159,14 @@ class TextFile(private var book: Book) {
             ) {
                 var end = bufferStart + length
                 if (end == bufferSize) {
-                    for (i in bufferStart + length - 1 downTo 0) {
-                        if (buffer[i] == blank) {
-                            end = i
-                            break
+                    if (isUtf16Charset(charset)) {
+                        end = findUtf16AlignedBlockEnd(buffer, end, charset)
+                    } else {
+                        for (i in bufferStart + length - 1 downTo 0) {
+                            if (buffer[i] == blank) {
+                                end = i
+                                break
+                            }
                         }
                     }
                 }
@@ -377,7 +385,10 @@ class TextFile(private var book: Book) {
             val buffer = ByteArray(bufferSize)
             var bufferStart = 3
             if (fileStart == 0L) {
-                val (prefixOffset, prefixLen) = prepareTextFileBomPrefix(bis, buffer)
+                val bomPrep = prepareCharsetBomPrefix(bis, buffer, charset)
+                charset = bomPrep.third
+                val prefixOffset = bomPrep.first
+                val prefixLen = bomPrep.second
                 curOffset = prefixOffset
                 bufferStart = prefixLen
             } else {
@@ -408,10 +419,14 @@ class TextFile(private var book: Book) {
                     if (strLength > maxLengthWithNoToc) { //在buffer中一章的终止点
                         var end = length
                         //寻找换行符作为终止点
-                        for (i in chapterOffset + maxLengthWithNoToc until length) {
-                            if (buffer[i] == blank) {
-                                end = i
-                                break
+                        if (isUtf16Charset(charset)) {
+                            end = findUtf16NewlineInRange(buffer, chapterOffset, chapterOffset + maxLengthWithNoToc, length, charset)
+                        } else {
+                            for (i in chapterOffset + maxLengthWithNoToc until length) {
+                                if (buffer[i] == blank) {
+                                    end = i
+                                    break
+                                }
                             }
                         }
                         val content = String(buffer, chapterOffset, end - chapterOffset, charset)
@@ -652,4 +667,85 @@ internal fun skipInputBytesFully(input: InputStream, bytes: Long): Long {
         }
     }
     return skippedTotal
+}
+
+private val utf16LeExplicitCharset: Charset = Charset.forName("UTF-16LE")
+private val utf16BeExplicitCharset: Charset = Charset.forName("UTF-16BE")
+
+internal fun isUtf16Charset(cs: Charset): Boolean {
+    val n = cs.name()
+    return n.equals("UTF-16LE", ignoreCase = true) ||
+        n.equals("UTF-16BE", ignoreCase = true) ||
+        n.equals("UTF-16", ignoreCase = true)
+}
+
+/**
+ * 显式 UTF-16LE/BE 编码器的 toByteArray 不会加 BOM，而通用名 "UTF-16" 每次 toByteArray 都会写入 2 字节 BOM，
+ * 会让 TextFile 按字符转字节长度累加章节偏移时每段多算 2 字节导致章节错位。这里统一转显式端序编码。
+ */
+internal fun concreteUtf16Charset(cs: Charset): Charset {
+    if (!cs.name().equals("UTF-16", ignoreCase = true)) return cs
+    return utf16BeExplicitCharset
+}
+
+/**
+ * 按字符集剥离文件开头 BOM（UTF-8 沿用原 3 字节逻辑；UTF-16LE/BE/UTF-16 按 2 字节 BOM 剥离并返回实际端序）。
+ * 无匹配 BOM 时已预读的 prefix 字节原样放回 buffer 起始处，流与 buffer 无缝衔接。
+ * 返回 Triple(章节起始字节偏移基准, buffer 内预置有效字节数, 解析后的具体 charset)。
+ */
+internal fun prepareCharsetBomPrefix(input: InputStream, buffer: ByteArray, charset: Charset): Triple<Long, Int, Charset> {
+    if (!isUtf16Charset(charset)) {
+        val (off, bs) = prepareTextFileBomPrefix(input, buffer)
+        return Triple(off, bs, charset)
+    }
+    val prefix = readExactBytesAt(input, 0, minOf(3, buffer.size))
+    if (prefix.size >= 2 && prefix[0] == 0xFE.toByte() && prefix[1] == 0xFF.toByte()) {
+        for (i in 2 until prefix.size) buffer[i - 2] = prefix[i]
+        return Triple(2L, prefix.size - 2, utf16BeExplicitCharset)
+    }
+    if (prefix.size >= 2 && prefix[0] == 0xFF.toByte() && prefix[1] == 0xFE.toByte()) {
+        for (i in 2 until prefix.size) buffer[i - 2] = prefix[i]
+        return Triple(2L, prefix.size - 2, utf16LeExplicitCharset)
+    }
+    if (prefix.isNotEmpty()) prefix.copyInto(buffer, 0)
+    return Triple(0L, prefix.size, concreteUtf16Charset(charset))
+}
+
+/**
+ * UTF-16 块满时找最后一个完整换行码元对（相对 buffer[0] 的偶数边界）的起点作为切点，
+ * 使切点落在码元对边界且下一块从完整换行符开始，绝不切在奇数下标或汉字低字节 0x0A 上导致整块字节奇偶翻转。
+ */
+internal fun findUtf16AlignedBlockEnd(buffer: ByteArray, limit: Int, charset: Charset): Int {
+    val cs = concreteUtf16Charset(charset)
+    val le = cs.name().equals("UTF-16LE", ignoreCase = true)
+    val maxStart = minOf(limit, buffer.size) - 2
+    var i = if (maxStart % 2 == 0) maxStart else maxStart - 1
+    while (i >= 2) {
+        val b0 = buffer[i].toInt() and 0xFF
+        val b1 = buffer[i + 1].toInt() and 0xFF
+        if ((le && b0 == 0x0A && b1 == 0x00) || (!le && b0 == 0x00 && b1 == 0x0A)) {
+            return i
+        }
+        i -= 2
+    }
+    return (minOf(limit, buffer.size) / 2) * 2
+}
+
+/** UTF-16 无规则兜底分章的换行区间查找（返回对齐码元对边界，且保证相对 chapterOffset 至少前进 2 字节不空转）。 */
+internal fun findUtf16NewlineInRange(buffer: ByteArray, chapterOffset: Int, from: Int, limit: Int, charset: Charset): Int {
+    val cs = concreteUtf16Charset(charset)
+    val le = cs.name().equals("UTF-16LE", ignoreCase = true)
+    val start = maxOf(chapterOffset, if (from % 2 == 0) from else from + 1)
+    val endLimit = minOf(limit, buffer.size)
+    var i = start
+    while (i + 1 < endLimit) {
+        val b0 = buffer[i].toInt() and 0xFF
+        val b1 = buffer[i + 1].toInt() and 0xFF
+        if ((le && b0 == 0x0A && b1 == 0x00) || (!le && b0 == 0x00 && b1 == 0x0A)) {
+            if (i > chapterOffset) return i
+        }
+        i += 2
+    }
+    val fallback = (endLimit / 2) * 2
+    return if (fallback > chapterOffset) fallback else minOf(endLimit, chapterOffset + 2)
 }

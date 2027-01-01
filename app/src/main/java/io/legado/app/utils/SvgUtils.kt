@@ -18,10 +18,9 @@ object SvgUtils {
      */
     
     fun createBitmap(filePath: String, width: Int, height: Int? = null): Bitmap? {
-        return kotlin.runCatching {
-            val inputStream = FileInputStream(filePath)
+        return withSvgFileStream(filePath) { inputStream ->
             createBitmap(inputStream, width, height)
-        }.getOrNull()
+        }
     }
 
     fun createBitmap(inputStream: InputStream, width: Int, height: Int? = null): Bitmap? {
@@ -53,9 +52,22 @@ object SvgUtils {
 
     //获取svg图片大小
     fun getSize(filePath: String): Size? {
-        return kotlin.runCatching {
-            val inputStream = FileInputStream(filePath)
+        return withSvgFileStream(filePath) { inputStream ->
             getSize(inputStream)
+        }
+    }
+
+    /**
+     * 统一关闭由 filePath 打开的流（原 getSize/createBitmap 的 FileInputStream 版本均未 close 泄漏 fd；
+     * 注意接收 InputStream 的重载由调用方管理流生命周期，保持不主动 close）。
+     */
+    internal fun <T> withSvgFileStream(
+        filePath: String,
+        openStream: (String) -> InputStream = { FileInputStream(it) },
+        block: (InputStream) -> T?
+    ): T? {
+        return runCatching {
+            openStream(filePath).use { input -> block(input) }
         }.getOrNull()
     }
 

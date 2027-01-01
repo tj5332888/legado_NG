@@ -278,10 +278,10 @@ fun Bitmap.getMeanColor(): Int {
     var pixelSumGreen = 0
     for (i in 0..99) {
         for (j in 70..99) {
-            pixel = this.getPixel(
-                (i * width / 100.toFloat()).roundToInt(),
-                (j * height / 100.toFloat()).roundToInt()
-            )
+            // i=99 时 99*w/100 四舍五入在宽/高 <= 50 像素时会等于 width/height 本身，getPixel 越界抛异常
+            val px = (i * width / 100.toFloat()).roundToInt().coerceIn(0, width - 1)
+            val py = (j * height / 100.toFloat()).roundToInt().coerceIn(0, height - 1)
+            pixel = this.getPixel(px, py)
             pixelSumRed += Color.red(pixel)
             pixelSumGreen += Color.green(pixel)
             pixelSumBlue += Color.blue(pixel)

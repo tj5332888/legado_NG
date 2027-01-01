@@ -48,24 +48,12 @@ public class PackageDocumentMetadataWriter extends PackageDocumentBase {
 
         // write authors
         for (Author author : book.getMetadata().getAuthors()) {
-            serializer.startTag(NAMESPACE_DUBLIN_CORE, DCTags.creator);
-            serializer.attribute(NAMESPACE_OPF, OPFAttributes.role,
-                    author.getRelator().getCode());
-            serializer.attribute(NAMESPACE_OPF, OPFAttributes.file_as,
-                    author.getLastname() + ", " + author.getFirstname());
-            serializer.text(author.getFirstname() + " " + author.getLastname());
-            serializer.endTag(NAMESPACE_DUBLIN_CORE, DCTags.creator);
+            writeAuthorElement(DCTags.creator, author, serializer);
         }
 
         // write contributors
         for (Author author : book.getMetadata().getContributors()) {
-            serializer.startTag(NAMESPACE_DUBLIN_CORE, DCTags.contributor);
-            serializer.attribute(NAMESPACE_OPF, OPFAttributes.role,
-                    author.getRelator().getCode());
-            serializer.attribute(NAMESPACE_OPF, OPFAttributes.file_as,
-                    author.getLastname() + ", " + author.getFirstname());
-            serializer.text(author.getFirstname() + " " + author.getLastname());
-            serializer.endTag(NAMESPACE_DUBLIN_CORE, DCTags.contributor);
+            writeAuthorElement(DCTags.contributor, author, serializer);
         }
 
         // write dates
@@ -173,15 +161,36 @@ public class PackageDocumentMetadataWriter extends PackageDocumentBase {
         serializer.text(bookIdIdentifier.getValue());
         serializer.endTag(NAMESPACE_DUBLIN_CORE, DCTags.identifier);
 
-        for (Identifier identifier : identifiers.subList(1, identifiers.size())) {
+        // 遍历完整列表并跳过已作为主标识符写出的那一项——原 subList(1, ...) 在 bookId 不在下标 0 时
+        // 会把 identifiers.get(0) 漏写丢失。
+        for (Identifier identifier : identifiers) {
             if (identifier == bookIdIdentifier) {
                 continue;
             }
             serializer.startTag(NAMESPACE_DUBLIN_CORE, DCTags.identifier);
-            serializer.attribute(NAMESPACE_OPF, "scheme", identifier.getScheme());
+            if (identifier.getScheme() != null) {
+                serializer.attribute(NAMESPACE_OPF, "scheme", identifier.getScheme());
+            }
             serializer.text(identifier.getValue());
             serializer.endTag(NAMESPACE_DUBLIN_CORE, DCTags.identifier);
         }
+    }
+
+    private static void writeAuthorElement(String tagName, Author author, XmlSerializer serializer)
+            throws IOException {
+        String first = author.getFirstname() == null ? "" : author.getFirstname();
+        String last = author.getLastname() == null ? "" : author.getLastname();
+        // Author(singleName) 把名字放 lastname、firstname=""：原写法产生前导空格与 "name, " 尾逗号；
+        // lastname 为 null 时原拼接直接写出字面 "null"。统一空值安全拼接：
+        String name = (first + " " + last).trim();
+        String fileAs = (!last.isEmpty() && !first.isEmpty()) ? (last + ", " + first) : name;
+        serializer.startTag(NAMESPACE_DUBLIN_CORE, tagName);
+        if (author.getRelator() != null) {
+            serializer.attribute(NAMESPACE_OPF, OPFAttributes.role, author.getRelator().getCode());
+        }
+        serializer.attribute(NAMESPACE_OPF, OPFAttributes.file_as, fileAs);
+        serializer.text(name);
+        serializer.endTag(NAMESPACE_DUBLIN_CORE, tagName);
     }
 
 }

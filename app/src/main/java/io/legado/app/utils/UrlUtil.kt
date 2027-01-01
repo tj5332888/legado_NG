@@ -132,10 +132,12 @@ object UrlUtil {
 
     /* 获取合法的文件后缀 */
     fun getSuffix(str: String, default: String? = null): String {
+        // 必须先剥离查询串与 fragment 再取最后路径段——否则 `?next=/a.zip`、`#frag/b.png`
+        // 中 query/fragment 里的 '/' 与 '.' 会被误当作文件后缀
         val suffix = CustomUrl(str).getUrl()
-            .substringAfterLast("/")
             .substringBefore("?")
             .substringBefore("#")
+            .substringAfterLast("/")
             .substringAfterLast(".", "")
         //检查截取的后缀字符是否合法 [a-zA-Z0-9]
         return if (suffix.length > 5 || !suffix.matches(fileSuffixRegex)) {

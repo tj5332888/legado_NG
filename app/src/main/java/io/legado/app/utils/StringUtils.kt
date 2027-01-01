@@ -67,7 +67,23 @@ object StringUtils {
             val difSec = abs((curTime - date.time) / 1000)
             val difMin = difSec / 60
             val difHour = difMin / 60
-            val difDate = difHour / 60
+            // 按日历零点差计算天数差（原 difHour / 60 把小时又除了 60 导致昨天恒为 0；
+            // 且纯按经过小时数除 24 在早晨不足 24h 时也会把昨天误判成今天）
+            val todayMidnight = Calendar.getInstance().apply {
+                timeInMillis = curTime
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val dateCal = Calendar.getInstance().apply {
+                time = date
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val difDate = Math.round(abs(todayMidnight - dateCal).toDouble() / 86_400_000.0)
             val oldHour = calendar.get(Calendar.HOUR_OF_DAY)
             //如果没有时间
             if (oldHour == 0) {

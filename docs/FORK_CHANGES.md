@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `3dea110e3` | 修复 EPUB 元数据 XML（`container.xml`、`content.opf`、目录 NCX，均经 `ResourceUtil.getAsDocument`）带 `<!DOCTYPE ...>` 时外部 DTD 解析失败导致书打不开/目录解析报错：`EpubProcessorSupport.EntityResolverImpl` 原只认 `http:`（漏 `https:`）且用共享可变 `previousLocation` 拼 classpath 路径——基线实测① 相对 DTD 文件名被 JAXP 展开成进程 CWD 的 `file://` 后拼出 `"null/ncx-2005-1.dtd"` 抛 `remote resource is not cached`；② 标准 HTTP NCX DTD 嵌套实体加载错乱报 `SAXParseException ... "i18n"`；③ HTTPS DTD 同样抛未缓存错误。非校验解析（`setValidating(false)`）根本不需要外部 DTD：改为外部实体统一返回空 `InputSource(StringReader(""))`，不访问网络/本地文件，同时文档内部 DOCTYPE 自定义实体与 XML 内置实体仍正常展开。新测试 3 条 + 既有导出测试 3 条新代码全过、基线 3 条新用例全败 |
 | `5541d2ed5` | 修复主 HTTP 客户端透明解压拦截器 `DecompressInterceptor`（装在 `HttpHelper` 主 `okHttpClient` 上，覆盖默认书源/订阅/封面请求）的 deflate 格式错误：HTTP `Content-Encoding: deflate` 按 RFC 7230/1950 是带 zlib 头的格式，原代码却写死 `Inflater(true)`（nowrap=true 纯裸 deflate），导致服务器返回标准 zlib deflate 时把 zlib 头当 stored 块读，抛 `ZipException: invalid stored block lengths`（本地 HttpServer + `DeflaterOutputStream` 基线实测精确抛此错）。改为预读前两字节做 RFC 1950 zlib 头校验（CM=8、CINFO≤7、`%31==0`、无 FDICT）自动选 `Inflater(false)`，非 zlib 头回退裸流 `Inflater(true)` 兼容不规范服务器；同时修复构造 `GZIPInputStream` 头部预读异常时未关闭原响应体的泄漏。新测试 3 条 + 既有解压测试 4 条新代码全过、基线 1 条失败 |
 | `1695b129c` | 修复阅读页默认每页渲染记录锁 `CanvasRecorderLocked`（`TextPage` 用 `CanvasRecorderFactory.create(true)` 默认启用）三处并发/锁 bug：① `beginRecording` 先 `lock()` 后直接调 delegate 无 `try/catch`，底层抛异常时 `ReentrantLock` 永久不释放导致后续渲染/绘制线程死锁；② `endRecording` 抛异常同理跳过 `unlock()`（基线两条用例均阻塞 3 秒超时实测失败）；③ `draw`/`endRecording`/`recycle` 在判空后多次 `lock!!`，并发 `recycle` 把 `lock` 置 null 后触发 NPE 或让旧锁对象永远解不开。改为 `lock` 加 `@Volatile`、全程使用捕获的本地锁引用、`try/finally` 保证必解锁且 `endRecording` 仅在 `isHeldByCurrentThread` 时释放。Robolectric 测试 3 条新代码全过、基线 2 条失败 |
 | `abd3a0288` | 修复 `AlphanumComparator`（文件管理、本地书籍导入列表、本地 BGM 音频导入排序使用）数字块比较忽略前导零实际数值的问题：原直接用原始数字块长度比大小，导致 `"第002话"` 排在 `"第10话"` 后面、`"01"` 排在 `"2"` 后面（基线实测排序为 `[第2话, 第01话, 第10话, 第002话, 第100话]`）。改为剥前导零后按有效数字长度 + 逐位数值比较（零 `BigInteger` 分配），数值相同时以原始块长度作稳定 tie-break 保证严格弱序。纯 JUnit 测试 3 条（含反对称与传递性穷举契约验证）新代码全过、旧基线 2 条失败 |
@@ -204,6 +205,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `5541d2ed5` 构建）：versionName `3.27.010205`，versionCode `28372`，
-  文件名 `legado-ng-feature-release-3.27.010205-vc28372.apk`，
-  APK SHA-256 `CFE74D8C7DDB6E4DB4E71FD27C8BBC2409C5056C7D6D39669F50E0C5ACCD5ADE`。
+- 2027-01-02 最新稳定包（由 `3dea110e3` 构建）：versionName `3.27.010205`，versionCode `28374`，
+  文件名 `legado-ng-feature-release-3.27.010205-vc28374.apk`，
+  APK SHA-256 `C6E3CFBFF82E48275AB031B2E46EADA38117A1AEE41EF8AE399B53DDBDF52F9B`。

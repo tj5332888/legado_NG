@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `e5d4a4f76` | 修复通用防抖工具 `Debounce`（`utils/Debounce.kt`）`flush()` 后回调重复执行两次：原 `flush()` 调 `trailingEdge` 立即执行回调并置 `hasTimer=false`，却不取消已 `postDelayed` 到主线程 Handler 的 `timerExpiredRunnable`——到点后 `timerExpired` 检查 `shouldInvoke`（时间差已够 wait）再次执行尾部回调（基线用 Robolectric looper 时钟推进实测 `flush` 后计数从 1 变 2）。同时 `startTimer` 每次重排（含 maxWait 分支和重排剩余等待）直接 `postDelayed` 不移除旧任务会积压多个定时任务。修复：`startTimer` 先 `cancelTimer()`（`removeCallbacks`）保证队列里最多一个定时任务，`flush()` 执行前先 `cancelTimer()`。Robolectric 测试 2 条新代码全过、基线 2/2 全败 |
 | `b3cbfc0d7` | 修复 Cronet 大请求体上传 `LargeBodyUploadProvider`（`CronetHelper` 对 >32KB 请求体选用，上轮记录的专项）上传悬挂与重发死等：① 后台 `writeTo(writeSink)` 后只 flush 从不 close 管道 sink——读端永远收不到 Okio Pipe 的 EOF，`read` 又循环读且固定回 `onReadSucceeded(false)`，基线实测 **100KB 上传卡满 15 秒超时**；② `rewind` 同样把 `isOneShot` 写反且从不调 `onRewindSucceeded()`（基线实测可重放体抛 `IllegalStateException`、oneShot 不拒），还复用残留旧管道；③ 修复：生产者按代次隔离（generation），写完 close 管道让读端排干后拿标准 EOF（异常 cancel 管道报错），`read` 单次读并以 Okio `source.exhausted()` 判定末块传 true，EOF 正常/异常分别回调成功/失败，`rewind` 改 `!isOneShot()`、换全新管道重启并显式回调 `onRewindSucceeded`；同时兼容调用方 `CronetHelper` `provider.use` 提前 close 契约（未完成上传时 close 不动管道）。纯 JUnit 带 15s 护栏测试 4 条新代码全过、旧基线 4/4 全败 |
 | `1b30fd140` | 修复 Cronet 网络引擎上传桥 `BodyUploadProvider`（`lib/cronet/BodyUploadProvider.kt`）三处协议 bug：① `rewind` 写 `check(body.isOneShot())` 判断写反——`isOneShot=true` 是不可重放，结果可重放 POST 请求遇到重定向/鉴权重发调用 rewind 直接抛 `IllegalStateException`（基线实测），oneShot 体反而被放行重发（基线实测）——改为 `check(!body.isOneShot())` 并正常回调 `onRewindSucceeded`；② `read` 永远传 `onReadSucceeded(false)` 且 `while` 不处理 `Buffer.read` 返回 -1——缓冲区读空后从不向 Cronet 传 `isFinalChunk=true` 结束上传导致请求悬挂空转（基线实测末块标记为 `[false,false]`）；改为单次读取、EOF（`read < 0`）传 true 完成、正常读取传 `buffer.exhausted()` 仅在读空最后一块传 true。纯 JUnit 测试 3 条新代码全过、旧基线 3/3 全败 |
 | `647e358ec` | 修复磁盘缓存 `ACache`（`ACacheManager.put` 容量驱逐循环，书源 exploreKinds 缓存、`SourceSharedCacheStore` 文件缓存等在用）死循环空转：原 `while (curCacheSize + valueSize > sizeLimit)` 无终止保护，当单个写入值本身大于 `sizeLimit` 时旧条目全驱逐完（`removeNext` 返回 0）后条件仍恒真，调用线程永不退出原地烧 CPU；且 `removeNext` 仅在 `file.delete()` 成功时移除 `lastUsageDates` 记录，文件已被外部删除（残留 0 大小僵尸项）或删除失败也会死磕同一条目不收敛。改为两个驱逐循环均加 `lastUsageDates.isNotEmpty()` 条件、`removeNext` 每次尝试后必移除该跟踪记录——保证每轮迭代条目数严格递减，有数学上界。LRU 顺序与容量语义不变。Robolectric 守护线程 + 3s `Future.get` 测试 2 条新代码全过（值可完整读回）、基线超限用例卡满 3s 超时失败（正常数量驱逐守卫同过） |
@@ -189,6 +190,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `b3cbfc0d7` 构建）：versionName `3.27.010201`，versionCode `28342`，
-  文件名 `legado-ng-feature-release-3.27.010201-vc28342.apk`，
-  APK SHA-256 `95DF5B8E27898C3795A11836F59CEAF1B241C392538E68BCED0BE8B68E18D373`。
+- 2027-01-02 最新稳定包（由 `e5d4a4f76` 构建）：versionName `3.27.010201`，versionCode `28344`，
+  文件名 `legado-ng-feature-release-3.27.010201-vc28344.apk`，
+  APK SHA-256 `96396C0A88FA36333CDF2B0E3612A6F6411FE7DFB073B230B8B17FBBE3E8F0D9`。

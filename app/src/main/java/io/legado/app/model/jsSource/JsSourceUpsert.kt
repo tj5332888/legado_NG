@@ -2,6 +2,7 @@ package io.legado.app.model.jsSource
 
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
+import io.legado.app.data.entities.rule.ReviewRule
 import io.legado.app.help.ConcurrentRateLimiter.Companion.concurrentRecordMap
 import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.source.SourceHelp
@@ -129,7 +130,8 @@ object JsSourceUpsert {
         return normalizedSource.equal(normalizedOld) &&
             normalizedSource.exploreScreen.orEmpty() == normalizedOld.exploreScreen.orEmpty() &&
             normalizedSource.eventListener == normalizedOld.eventListener &&
-            normalizedSource.customButton == normalizedOld.customButton
+            normalizedSource.customButton == normalizedOld.customButton &&
+            (normalizedSource.ruleReview ?: ReviewRule()) == (normalizedOld.ruleReview ?: ReviewRule())
     }
 
     private fun normalizeManagedUpdateTime(script: String?): String? {

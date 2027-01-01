@@ -9,7 +9,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 import org.jsoup.select.Elements
 import java.net.URI
-import java.net.URLDecoder
+import me.ag2s.epublib.util.URLEncodeUtil
 
 /** The existing local EPUB body extraction, shared by normal loading and source observation. */
 internal object EpubBodyReader {
@@ -115,7 +115,8 @@ internal object EpubBodyReader {
         bodyElement.select("img").forEach {
             val src = it.attr("src").trim().encodeURI()
             val href = resourceHref.encodeURI()
-            val resolvedHref = URLDecoder.decode(URI(href).resolve(src).toString(), "UTF-8")
+            // 保留 URL path 中的字面 + 号（URLDecoder 会误转空格），仅解码合法百分号转义
+            val resolvedHref = URLEncodeUtil.decode(URI(href).resolve(src).toString())
             it.attr("src", resolvedHref)
         }
         return bodyElement

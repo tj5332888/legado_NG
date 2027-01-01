@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `c30142f5b` | 修复内置浏览器与 RSS 阅读页长按保存图片对 data URI 解析失败（`WebViewModel.webData2bitmap` 与 `ReadRssViewModel.webData2bitmap` 相同复制代码）：非 http URL 直接 `Base64.decode(data.split(",")[1])`——百分号编码的非 base64 图片 data URI（如 `data:image/svg+xml,%3Csvg%3E...`）抛 `IllegalArgumentException: bad base-64` 存图失败（基线实测），缺逗号异常串 `[1]` 抛 `ArrayIndexOutOfBoundsException`（基线实测）。统一改走已有加固的 `String.decodeDataUrl()`（封装为 `UrlUtil.decodeDataImageBytes` 支持 base64 与百分号编码两种负载，非法返回 null 不崩），http(s) 下载分支不变。Robolectric 测试 3 条新代码全过、基线 2 条修复断言全败（守卫同过） |
 | `abfe53d29` | 修复 WebView 内置浏览器下载文件名解码两处 bug（`WebViewActivity` 与 `BottomWebViewDialog` 的 `setDownloadListener`）：`URLUtil.guessFileName` 取到原始路径尾段后用 `URLDecoder.decode` 表单解码——① URL 尾段含裸 `%`（如 `100%.epub`）时抛 `IllegalArgumentException`（基线实测 `Illegal hex characters in escape (%) pattern`），主线程下载回调未捕获直接崩溃；② 文件名含字面 `+`（`book+1.epub`）被转为空格变 `book 1.epub`（基线实测）。抽 `UrlUtil.decodeDownloadFileName` 改用容错保留 `+` 的 `URLEncodeUtil.decode`，两处统一调用，中文等正常百分号编码解码不变。纯 JUnit 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `57ab4d226` | 修复 epublib `ResourceUtil.createResource(File)` 文件流句柄泄漏：原写 `byte[] data = IOUtil.toByteArray(new FileInputStream(file));`——`FileInputStream` 内联创建无任何引用关闭，而 epublib `IOUtil.toByteArray(InputStream)` 只做复制不关闭调用方流。每次调用泄漏一个 native 文件描述符，累积易触发 `Too many open files`，在 Windows 上更是直接锁住文件无法删除/覆盖。改为 `try (FileInputStream input = new FileInputStream(file))` 正常/异常均立即关流。纯 JUnit 测试验证读取后立即可删除文件——新代码通过、旧基线在 Windows 实测报 `FileSystemException: 另一个程序正在使用此文件` 失败 |
 | `a02c26361` | 修复 epublib `PackageDocumentMetadataWriter`（EPUB 编辑保存重写 OPF metadata）两处数据丢失/脏数据问题：① `writeIdentifiers` 硬编码 `identifiers.subList(1, ...)` 遍历非主标识符——`getBookIdIdentifier` 可选中下标非 0 的 `isBookId` 标识符为主标识符，此时 `identifiers[0]` 被直接跳过不写，保存后静默丢一个 `dc:identifier`；改为遍历完整列表仅按引用跳过已写出的 `bookIdIdentifier`（`BOOK_ID_ID` 与 package 的 `unique-identifier` 引用不变）。② 作者/贡献者拼接 `firstname + " " + lastname` 与 `lastname + ", " + firstname`：单名构造 `Author(singleName)`（firstname 为空串）产出 `" 张三"` 和 `"张三, "` 尾逗号，`lastname=null` 时产出字面 `"null"`；抽 `writeAuthorElement` 空值安全拼接（双段姓名如 `John Doe` 输出与原来逐字一致）。纯 JUnit 用 JDK Proxy 录 XmlSerializer 测试 2 条新代码全过、基线 2/2 全败 |
@@ -183,6 +184,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `abfe53d29` 构建）：versionName `3.27.010123`，versionCode `28330`，
-  文件名 `legado-ng-feature-release-3.27.010123-vc28330.apk`，
-  APK SHA-256 `DE3CFA8FA30A8B5D891E46AA5A647D04C578D4666D640091111A937D957C5C7F`。
+- 2027-01-02 最新稳定包（由 `c30142f5b` 构建）：versionName `3.27.010200`，versionCode `28332`，
+  文件名 `legado-ng-feature-release-3.27.010200-vc28332.apk`，
+  APK SHA-256 `9443A9D48E0E7FC9EA7807649C57336473687471729CBEE1AC2B385959DF94A6`。

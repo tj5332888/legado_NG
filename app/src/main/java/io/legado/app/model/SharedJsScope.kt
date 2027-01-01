@@ -39,6 +39,10 @@ object SharedJsScope {
     private val scopeCreationLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val generationLock = Any()
     private val jsLibGenerations = HashMap<String, Long>()
+    private val urlGenerations = HashMap<String, Long>()
+    private val jsLibRemoteUrls = object : LinkedHashMap<String, Set<String>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Set<String>>?): Boolean = size > 256
+    }
     private val cryptoScopeMap = LruCache<String, WeakReference<ScriptBindings>>(16)
     private val cryptoScopeLock = Any()
     @Volatile
@@ -112,6 +116,11 @@ object SharedJsScope {
             sourceLabel = bookSourceLabel
         ) {
             val key = scopeKey(jsLib, bookSourceClassPolicy, scopeNamespace)
+            val jsLibHashForTrack = MD5Utils.md5Encode(jsLib)
+            val remoteUrls = remoteUrlsOf(jsLib)
+            if (remoteUrls.isNotEmpty()) {
+                synchronized(generationLock) { jsLibRemoteUrls[jsLibHashForTrack] = remoteUrls }
+            }
             scopeMap[key]?.get()?.let { return@withBookSourceClassPolicy it }
             // 同一 key 并发首次获取必须复用同一个创建结果，避免不同线程拿到不同的独立 scope。
             val creationLock = scopeCreationLocks.computeIfAbsent(key) { Any() }
@@ -167,14 +176,15 @@ object SharedJsScope {
                     val fileName = MD5Utils.md5Encode(value)
                     var js = aCache.getAsString(fileName)
                     if (js == null) {
+                        val urlGen = currentUrlGeneration(value)
                         js = runBlocking {
                             okHttpClient.newCallStrResponse {
                                 url(value)
                             }.body
                         }
                         if (js != null) {
-                            // 下载期间若发生了 remove(jsLib)，不把旧版本库写回磁盘缓存
-                            if (generation == currentGeneration(jsLibHash)) {
+                            // 下载期间若发生了 remove(jsLib) 或其他来源刷新了同一远程 URL，不把旧版本库写回共享磁盘缓存
+                            if (generation == currentGeneration(jsLibHash) && urlGen == currentUrlGeneration(value)) {
                                 aCache.put(fileName, js)
                             }
                         } else {
@@ -194,11 +204,14 @@ object SharedJsScope {
         return scope
     }
 
-    fun remove(jsLib: String?) {
-        if (jsLib.isNullOrBlank()) {
-            return
-        }
-        if (JsLibraryBundle.parse(jsLib) == null && jsLib.isJsonObject()) {
+    private fun currentUrlGeneration(url: String): Long = synchronized(generationLock) {
+        urlGenerations[url] ?: 0L
+    }
+
+    private fun remoteUrlsOf(jsLib: String): Set<String> = runCatching {
+        if (JsLibraryBundle.parse(jsLib) != null || !jsLib.isJsonObject()) {
+            emptySet()
+        } else {
             val jsMap: Map<String, String> = GSON.fromJson(
                 jsLib,
                 TypeToken.getParameterized(
@@ -207,21 +220,39 @@ object SharedJsScope {
                     String::class.java
                 ).type
             )
-            jsMap.values.forEach { value ->
-                if (value.isAbsUrl()) {
-                    val fileName = MD5Utils.md5Encode(value)
-                    aCache.remove(fileName)
-                }
+            jsMap.values.mapNotNullTo(linkedSetOf()) { value ->
+                runCatching { value.takeIf { it.isAbsUrl() } }.getOrNull()
             }
         }
-        val jsLibHash = MD5Utils.md5Encode(jsLib)
+    }.getOrDefault(emptySet())
+
+    fun remove(jsLib: String?) {
+        if (jsLib.isNullOrBlank()) {
+            return
+        }
+        val urls = remoteUrlsOf(jsLib)
+        val hashesToInvalidate = LinkedHashSet<String>()
+        hashesToInvalidate.add(MD5Utils.md5Encode(jsLib))
         synchronized(generationLock) {
-            jsLibGenerations[jsLibHash] = currentGenerationLocked(jsLibHash) + 1L
+            urls.forEach { urlGenerations[it] = (urlGenerations[it] ?: 0L) + 1L }
+            if (urls.isNotEmpty()) {
+                // 磁盘缓存按 MD5(url) 共享：引用同一远程 URL 的其他别名 jsLib 的内存 scope 也必须一并失效，
+                // 其在途下载也不得再把旧版本写回共享磁盘缓存。
+                jsLibRemoteUrls.forEach { (hash, knownUrls) ->
+                    if (knownUrls.any { it in urls }) hashesToInvalidate.add(hash)
+                }
+            }
+            hashesToInvalidate.forEach { h ->
+                jsLibGenerations[h] = currentGenerationLocked(h) + 1L
+            }
             scopeMap.snapshot().keys.forEach { key ->
-                if (key.endsWith(":$jsLibHash")) {
+                if (key.substringAfterLast(':') in hashesToInvalidate) {
                     scopeMap.remove(key)
                 }
             }
+        }
+        urls.forEach { value ->
+            aCache.remove(MD5Utils.md5Encode(value))
         }
     }
 

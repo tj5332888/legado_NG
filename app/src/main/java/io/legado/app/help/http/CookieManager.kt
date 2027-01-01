@@ -99,10 +99,9 @@ object CookieManager {
     }
 
     fun mergeCookiesToMap(vararg cookies: String?): MutableMap<String, String> {
-        return cookies.filterNotNull().map {
-            CookieStore.cookieToMap(it)
-        }.reduce { acc, cookieMap ->
-            acc.apply { putAll(cookieMap) }
+        // 原 reduce 在所有输入均为 null 时列表为空直接抛 UnsupportedOperationException；fold 空列表安全返回空 Map
+        return cookies.filterNotNull().fold(LinkedHashMap<String, String>()) { acc, c ->
+            acc.apply { putAll(CookieStore.cookieToMap(c)) }
         }
     }
 
@@ -114,17 +113,20 @@ object CookieManager {
 
         getSessionCookieMap(domain)?.let {
             it.remove(key)
-            CookieStore.mapToCookie(it)?.let { cookie ->
-                CacheManager.putMemory("${domain}_session_cookie", cookie)
+            // 删的是最后一个 cookie 键时 map 为空、mapToCookie 返回 null：必须主动清掉缓存，否则旧 cookie 没删掉
+            val sessionStr = CookieStore.mapToCookie(it)
+            if (sessionStr.isNullOrEmpty()) {
+                CacheManager.deleteMemory("${domain}_session_cookie")
+            } else {
+                CacheManager.putMemory("${domain}_session_cookie", sessionStr)
             }
         }
 
         val cookie = getCookieNoSession(url)
         if (cookie.isNotEmpty()) {
             val cookieMap = CookieStore.cookieToMap(cookie).apply { remove(key) }
-            CookieStore.mapToCookie(cookieMap)?.let {
-                CookieStore.setCookie(url, it)
-            }
+            // 同理：持久 cookie 删到空 map 时也必须写入空串覆盖 DB 与内存缓存，不能因 mapToCookie 为 null 跳过
+            CookieStore.setCookie(url, CookieStore.mapToCookie(cookieMap).orEmpty())
         }
     }
 

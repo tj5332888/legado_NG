@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `810b241bc` | 修复 JS 书源解压桥 `decompressBase64ToUtf8` 把 `'x'` 开头的纯文本误判为 zlib 抛 `ZipException`：该接口注释承诺「未压缩输入按 UTF-8 原样返回」，但 zlib 分支只判断首字节 `== 0x78`，而 `0x78` 就是 ASCII 字母 `'x'`——脚本拿到未压缩的 `x1 协议版本...` / `x = 10;` / `xyz...` 文本时被送进 `InflaterInputStream` 抛 `incorrect header check`（基线实测复现）。改为按 RFC 1950 完整校验 zlib 头（CM=8、CINFO≤7、`CMF*256+FLG` 被 31 整除、FDICT=0，与 `DecompressInterceptor` 一致），不合法则落原 UTF-8 兜底。纯 JUnit 新 2 条 + 既有编解码 4 条新代码全过、基线 1 条新用例失败 |
 | `2e7042679` | 补齐订阅正文解压助手 `decompressForText`（`ReadRssActivity` 在请求显式携带 `Accept-Encoding` 时调用）的 deflate 兼容：R130 已让主拦截器 `DecompressInterceptor` 同时支持 RFC 1950 zlib 封装和裸 deflate，但 `decompressForText` 的 deflate 分支仍写死 `Inflater(true)` 裸 deflate，遇到标准 zlib 封装 deflate 时读取流直接抛 `ZipException: invalid stored block lengths`（基线实测复现）。将 `DecompressInterceptor.deflateInputStream` 改为 `internal` 供两处共用。纯 JUnit 新 2 条 + 既有解压 7 条共 9 条新代码全过、基线 1 条新用例失败 |
 | `d5ba8d67b` | 修复 UTF-16 编码 TXT 大书目录识别为 0 章及章节偏移乱码（三处叠加）：① `TextFile` 块满 512000 字节按裸字节 `0x0A` 找切点——UTF-16BE 中换行 `0x00 0x0A` 的 `0x0A` 在奇数位，且「上」U+4E0A 等大量汉字低字节就是 `0x0A`，切在奇数位导致下一整块字节奇偶翻转解出成串乱码；② BOM 前缀只认 UTF-8 `EF BB BF`，UTF-16BE 显式解码器不剥 `FE FF` 使文件首行多出 `\uFEFF` 字符挡住 `^第` 正则（基线实测 530KB 带 BOM UTF-16BE 书目录 0 章）；③ `charset` 为通用名 `UTF-16` 时 Java 编码器每次 `toByteArray` 自动加 2 字节 BOM，按字节长度累加的章节 `start` 每章多算 2 字节漂移。修复为统一用显式端序 `UTF-16LE/BE`（无 BOM 漂移、解码不依赖 BOM）、按 2 字节 BOM 剥离并无缝预读衔接、UTF-16 块切点与兜底分章换行点均按完整 2 字节码元对偶数边界查找。Robolectric 4 新 + 2 既有共 6 条新代码全过、基线 2 条新用例失败 |
 | `4688dc0ca` | 修复文件编码探测 `EncodingDetect.getEncode(file)` 采样丢字节导致乱码（自原版 Legado 带入）：原 `getFileBytes` 每次只读 1 字节到 `byteArray[pos]`，却只在字节 `< 0`（`>= 0x80`）时才推进 `pos`——所有 ASCII 字节（包括 UTF-16LE 的 `0x00` 零字节、英文/换行）全被反复覆盖丢弃，纯 ASCII 文件甚至返回空样本；把残缺样本交给 ICU4J 后误判编码，调用方（JS 书源扩展 `readTxtFile`、文件夹 TXT 合并 `readFolderTextContents`）按错误编码解码完整文件即出乱码/NUL 夹杂。基线实测同一无 BOM UTF-16LE 文本字节数组重载识别 `UTF-16LE` 正确、文件重载误判 `UTF-8`。改为正常批量读取前 8000 字节并累加 `pos`。纯 JUnit 新 3 条 + 既有编码 3 条新代码 6/6 全过、基线 UTF-16LE 文件用例失败 |
@@ -211,6 +212,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `2e7042679` 构建）：versionName `3.27.010207`，versionCode `28386`，
-  文件名 `legado-ng-feature-release-3.27.010207-vc28386.apk`，
-  APK SHA-256 `E6063D27C9DCFF04954908AB4ECBD2B7299755176CA619D236FE993C2CD2BBD3`。
+- 2027-01-02 最新稳定包（由 `810b241bc` 构建）：versionName `3.27.010207`，versionCode `28388`，
+  文件名 `legado-ng-feature-release-3.27.010207-vc28388.apk`，
+  APK SHA-256 `AF68C6E4DCEBB643AA093210353BF5028885018A67699339BA0E0E19978846C2`。

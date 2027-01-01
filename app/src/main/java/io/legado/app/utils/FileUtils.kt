@@ -561,18 +561,18 @@ object FileUtils {
      */
     fun appendText(path: String, content: String): Boolean {
         val file = File(path)
-        var writer: FileWriter? = null
         return try {
-            if (!file.exists()) {
-                file.createNewFile()
+            file.parentFile?.mkdirs()
+            java.io.OutputStreamWriter(
+                java.io.FileOutputStream(file, true),
+                Charsets.UTF_8
+            ).use { writer ->
+                writer.write(content)
+                writer.flush()
             }
-            writer = FileWriter(file, true)
-            writer.write(content)
             true
         } catch (e: IOException) {
             false
-        } finally {
-            closeSilently(writer)
         }
     }
 

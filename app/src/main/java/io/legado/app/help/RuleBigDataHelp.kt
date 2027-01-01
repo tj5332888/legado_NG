@@ -24,11 +24,11 @@ object RuleBigDataHelp {
                 } else {
                     val bookUrlFile = it.getFile("bookUrl.txt")
                     if (!bookUrlFile.exists()) {
-                        FileUtils.delete(it)
+                        FileUtils.delete(it, true)
                     } else {
                         val bookUrl = bookUrlFile.readText()
-                        if (!appDb.bookDao.has(bookUrl)) {
-                            FileUtils.delete(it)
+                        if (bookUrl.isBlank() || !appDb.bookDao.has(bookUrl)) {
+                            FileUtils.delete(it, true)
                         }
                     }
                 }
@@ -39,11 +39,11 @@ object RuleBigDataHelp {
                 } else {
                     val originFile = it.getFile("origin.txt")
                     if (!originFile.exists()) {
-                        FileUtils.delete(it)
+                        FileUtils.delete(it, true)
                     } else {
                         val origin = originFile.readText()
-                        if (!appDb.rssSourceDao.has(origin)) {
-                            FileUtils.delete(it)
+                        if (origin.isBlank() || !appDb.rssSourceDao.has(origin)) {
+                            FileUtils.delete(it, true)
                         }
                     }
                 }
@@ -57,12 +57,14 @@ object RuleBigDataHelp {
         if (value == null) {
             FileUtils.delete(FileUtils.getPath(bookData, md5BookUrl, "$md5Key.txt"), true)
         } else {
-            val valueFile = FileUtils.createFileIfNotExist(bookData, md5BookUrl, "$md5Key.txt")
-            valueFile.writeText(value)
+            // 先原子写好 bookUrl 标记文件再原子写值文件，避免 clearInvalid 读到缺失/半截标记误删活跃目录，
+            // 也避免并发 getBookVariable 读到 writeText 截断后的空串或半截内容。
             val bookUrlFile = File(FileUtils.getPath(bookData, md5BookUrl, "bookUrl.txt"))
-            if (!bookUrlFile.exists()) {
-                bookUrlFile.writeText(bookUrl)
-            }
+            FileUtils.writeTextAtomic(bookUrlFile.absolutePath, bookUrl)
+            FileUtils.writeTextAtomic(
+                FileUtils.getPath(bookData, md5BookUrl, "$md5Key.txt"),
+                value
+            )
         }
     }
 
@@ -70,10 +72,7 @@ object RuleBigDataHelp {
         val md5BookUrl = MD5Utils.md5Encode(bookUrl)
         val md5Key = MD5Utils.md5Encode(key)
         val file = File(FileUtils.getPath(bookData, md5BookUrl, "$md5Key.txt"))
-        if (file.exists()) {
-            return file.readText()
-        }
-        return null
+        return runCatching { if (file.isFile) file.readText() else null }.getOrNull()
     }
 
     fun hasBookVariable(bookUrl: String, key: String): Boolean {
@@ -90,13 +89,12 @@ object RuleBigDataHelp {
         if (value == null) {
             FileUtils.delete(FileUtils.getPath(bookData, md5BookUrl, md5ChapterUrl, "$md5Key.txt"))
         } else {
-            val valueFile =
-                FileUtils.createFileIfNotExist(bookData, md5BookUrl, md5ChapterUrl, "$md5Key.txt")
-            valueFile.writeText(value)
             val bookUrlFile = File(FileUtils.getPath(bookData, md5BookUrl, "bookUrl.txt"))
-            if (!bookUrlFile.exists()) {
-                bookUrlFile.writeText(bookUrl)
-            }
+            FileUtils.writeTextAtomic(bookUrlFile.absolutePath, bookUrl)
+            FileUtils.writeTextAtomic(
+                FileUtils.getPath(bookData, md5BookUrl, md5ChapterUrl, "$md5Key.txt"),
+                value
+            )
         }
     }
 
@@ -105,10 +103,7 @@ object RuleBigDataHelp {
         val md5ChapterUrl = MD5Utils.md5Encode(chapterUrl)
         val md5Key = MD5Utils.md5Encode(key)
         val file = File(FileUtils.getPath(bookData, md5BookUrl, md5ChapterUrl, "$md5Key.txt"))
-        if (file.exists()) {
-            return file.readText()
-        }
-        return null
+        return runCatching { if (file.isFile) file.readText() else null }.getOrNull()
     }
 
     fun getDanmakuFile(bookUrl: String, chapterUrl: String):File? {
@@ -130,16 +125,13 @@ object RuleBigDataHelp {
         if (value == null) {
             FileUtils.delete(filePath)
         } else {
-            val valueFile = FileUtils.createFileIfNotExist(filePath)
-            valueFile.writeText(value)
             val originFile = File(FileUtils.getPath(rssData, md5Origin, "origin.txt"))
-            if (!originFile.exists()) {
-                originFile.writeText(origin)
-            }
-            val linFile = File(FileUtils.getPath(rssData, md5Origin, md5Link, "origin.txt"))
-            if (!linFile.exists()) {
-                linFile.writeText(link)
-            }
+            FileUtils.writeTextAtomic(originFile.absolutePath, origin)
+            FileUtils.writeTextAtomic(
+                File(FileUtils.getPath(rssData, md5Origin, md5Link, "origin.txt")).absolutePath,
+                link
+            )
+            FileUtils.writeTextAtomic(filePath, value)
         }
     }
 
@@ -149,9 +141,6 @@ object RuleBigDataHelp {
         val md5Key = MD5Utils.md5Encode(key)
         val filePath = FileUtils.getPath(rssData, md5Origin, md5Link, "$md5Key.txt")
         val file = File(filePath)
-        if (file.exists()) {
-            return file.readText()
-        }
-        return null
+        return runCatching { if (file.isFile) file.readText() else null }.getOrNull()
     }
 }

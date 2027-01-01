@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `6cbf78a71` | 修复 MOBI 正文流与 Uri 上传三处 bug：① `MobiBook.getTextRecord` 越界守卫写成了 `index < 0 && index >= numTextRecords`（恒 false）——基线实测 `getTextRecord(-1)` 不抛错反而返回 PalmDOC 占位头记录，改 `\|\|`。② `getTextRecordInputStream`（`KF6Book`/`KF8Book` 正文读取共用）遇到中间 0 字节空文本记录时 `if` 只前进一条记录就 `bis.read()` 返回 -1 被当成**整本书 EOF** 提前截断后续全部正文（基线实测一次读 5 字节只拿到 `AB` 2 字节）——改 `while` 连续跳过空记录并补高效跨记录批量 `read(b,off,len)` 与空表安全 `lastOrNull()`。③ `skip(n)` 存在 `n.toInt()` 溢出（`Long.MAX_VALUE` 变负返回负数结果）、负 `n` 不拦且反增剩余字节、二分索引 `abs(bIndex+1)` 精确命中差一错位——改为逐记录精确跳过按实际跳过字节更新状态；另修 `Uri.toRequestBody.contentLength()` 每次被 OkHttp 调用都新开流读 `available()` 从不关闭的上传 fd 泄漏（改 `.use` 关闭）。Robolectric 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `951bf32af` | 修复两处真实多线程并发竞争（基线压力测试确定性复现）：① `NetworkLog.Entry.summary`/`detail` 在锁外并发调用单例共享的 `SimpleDateFormat`（`logs` 返回列表快照后由主线程列表与 IO 导出/分享线程并发读，`SimpleDateFormat` 内部 `Calendar` 非线程安全）——16 线程并发基准测试立即串出错误时间戳（条目 0 期望 `[08:00:00.000]` 实际输出 `[00:17:20.948]` 等）；改为每次用局部 `SimpleDateFormat` 无锁格式化，输出格式不变。② `Debug` 书源并发校验中 `log` 有 `@Synchronized` 但 `startChecking`/`updateFinalMessage`/`getRespondTime` 无锁，同时并发读写普通 `HashMap`（`debugTimeMap`/`debugMessageMap`）与共享 `debugTimeFormat`——基线 16 线程压测直接在有锁的 `log` 第 66 行 `debugTimeMap[sourceUrl]!!` 抛 `NullPointerException`；补齐 `@Synchronized` 与 `log` 同锁互斥，两 map 换 `ConcurrentHashMap`，`isChecking` 加 `@Volatile`。纯 JVM 并发测试 2 条新代码稳定全过、旧基线 2/2 全败 |
 | `a23bf8b76` | 修复 UMD 阅读链上层与底层边界三处问题：① `UmdChapters.getContent` 最后一章结束偏移直接取头部 `TotalContentLen`——缺第 11 主节或字段为 0 时 `end - st` 为负抛 `NegativeArraySizeException`（基线实测 `-22`），偏移乱序或下标越界也直接崩——加完整夹紧与回退（末章 `TotalContentLen <= st` 回退实际解压缓冲末尾，乱序截到 `st`，越界返回空数组并用 `Arrays.copyOfRange` 切精确字节）。② `UmdHeader` 8 个字符串字段默认 `null` 会被 `UmdFile.upBookInfo` 直接赋进 Kotlin 非空 `book.name`/`author`——字段默认改 `""` 且 `upBookInfo` 只在非 blank 时覆盖（缺标题保留文件名书名），`book.kind` 同步保护。③ `UmdFile.readUmd` 打开的输入流从不关闭（每次打开/重试泄漏 fd）——改 `.use` 读完即关；`upBookCover` 对无封面或空封面字节不再写 0 字节封面文件或留下脏 `coverUrl`。纯 JVM 测试 3 条新代码全过、旧基线 3/3 全败 |
 | `3e2d57850` | 修复 epublib 资源加载三处流泄漏/空值包装问题：① `LazyResource.getData` 在 `IOUtil.toByteArray` 捕获 OOM 返回 null（或抛 I/O 异常）时先抛 IOException 跳过末尾 `in.close()` 导致解压流泄漏——改为 `synchronized` 方法 + try-with-resources 确保任何路径关闭流且仅成功后写缓存（基线实测模拟 OOM 流未关闭）；② `ZipFileWrapper.getEntry` 在底层找不到条目时把 `null` 包进 `ZipEntryWrapper` 触发 `checkType` 抛 `RuntimeException("使用了不支持的类")`，使 `EpubResourceProvider` 的 `if (zipEntry == null)` 检查永远进不去（基线实测返回非 null 包装对象）——底层 null 直接返回 null；③ `ZipFileWrapper.getComment` 在 `AndroidZipFile` 分支误返回 `getName()` 文件路径——改返回 null；④ `ResourcesLoader` 非懒加载分支从 `ZipFileWrapper.getInputStream(entry)` 打开的**独立**条目流读完从不关闭（不关整个 zip 但漏关条目解压流）——改 try-with-resources 关闭（共享的 `ZipInputStream` 重载刻意不关保持不动）。纯 JVM 测试 2 条新代码全过、旧基线 2/2 全败 |
@@ -156,6 +157,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `951bf32af` 构建）：versionName `3.27.010117`，versionCode `28276`，
-  文件名 `legado-ng-feature-release-3.27.010117-vc28276.apk`，
-  APK SHA-256 `BC5D9FA1442B601495D51EB63F6D940766B395657E0CAEF6EBBF7A68CE9845C3`。
+- 2027-01-01 最新稳定包（由 `6cbf78a71` 构建）：versionName `3.27.010117`，versionCode `28278`，
+  文件名 `legado-ng-feature-release-3.27.010117-vc28278.apk`，
+  APK SHA-256 `649A55FB3BD27C252D1194B90BA62400DB667D1C20F5A1016C05D9C9E86B0940`。

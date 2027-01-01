@@ -6,6 +6,7 @@ import io.legado.app.lib.mobi.entities.KF8Header
 import io.legado.app.lib.mobi.entities.MobiEntryHeaders
 import io.legado.app.lib.mobi.entities.MobiHeader
 import io.legado.app.lib.mobi.entities.PalmDocHeader
+import io.legado.app.lib.mobi.utils.readByteArray
 import io.legado.app.lib.mobi.utils.readString
 import io.legado.app.lib.mobi.utils.readUInt16
 import io.legado.app.lib.mobi.utils.readUInt32
@@ -54,7 +55,12 @@ class MobiReader {
         val mobiHeader = readMobiHeader(buffer)
         val exth = if (mobiHeader.exthFlag and 0b100_0000 != 0) {
             buffer.position(mobiHeader.length + 16)
-            readExth(buffer.slice())
+            val exthCharset = when (mobiHeader.encoding) {
+                65001 -> Charsets.UTF_8
+                1252 -> Charset.forName("windows-1252")
+                else -> Charsets.UTF_8
+            }
+            readExth(buffer.slice(), exthCharset)
         } else {
             emptyMap()
         }
@@ -66,7 +72,7 @@ class MobiReader {
         return MobiEntryHeaders(palmDocHeader, mobiHeader, exth, kF8Header)
     }
 
-    private fun readExth(buffer: ByteBuffer): Map<String, Any> {
+    private fun readExth(buffer: ByteBuffer, charset: Charset): Map<String, Any> {
         val magic = buffer.readString(0, 4)
         check(magic == "EXTH") { "Invalid EXTH header" }
         val count = buffer.readUInt32(8)
@@ -90,7 +96,12 @@ class MobiReader {
                 val data: Any = if (exthRecordType.type == "uint") {
                     buffer.readUInt32(offset + 8)
                 } else {
-                    buffer.readString(offset + 8, length - 8)
+                    // EXTH 字符串值按 4 字节对齐用 0x00 填充，length 包含尾部对齐字节：
+                    // 必须先剥掉尾部补零字节再按 MOBI 头声明的编码解码，避免字段尾部带不可见 NUL 或 cp1252 被误当 UTF-8 乱码
+                    String(
+                        stripTrailingZeroBytes(buffer.readByteArray(offset + 8, length - 8)),
+                        charset
+                    )
                 }
                 if (exthRecordType.many) {
                     if (!map.contains(name)) {
@@ -238,4 +249,11 @@ class MobiReader {
         )
     }
 
+}
+
+/** 去掉字节数组末尾的对齐补零 0x00 字节（EXTH/PDB 固定块尾部填充），纯字节处理 */
+internal fun stripTrailingZeroBytes(bytes: ByteArray): ByteArray {
+    var end = bytes.size
+    while (end > 0 && bytes[end - 1].toInt() == 0) end--
+    return if (end == bytes.size) bytes else bytes.copyOf(end)
 }

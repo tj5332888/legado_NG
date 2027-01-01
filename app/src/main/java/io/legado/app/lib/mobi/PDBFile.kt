@@ -26,7 +26,7 @@ class PDBFile(private val pfd: ParcelFileDescriptor) {
             throw java.io.EOFException("PDB header too short: $headerRead bytes")
         }
         val hb = ByteBuffer.wrap(header)
-        name = hb.readString(0, 32)
+        name = hb.readString(0, 32).trimEnd('\u0000')
         type = hb.readString(60, 4)
         creator = hb.readString(64, 4)
         recordCount = hb.readUInt16(76)

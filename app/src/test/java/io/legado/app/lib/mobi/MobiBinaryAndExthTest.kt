@@ -50,7 +50,7 @@ class MobiBinaryAndExthTest {
     @Test
     @Suppress("UNCHECKED_CAST")
     fun readExthHandlesTrailingPaddingAndMalformedLengthsGracefully() {
-        val m = MobiReader::class.java.getDeclaredMethod("readExth", ByteBuffer::class.java)
+        val m = MobiReader::class.java.getDeclaredMethod("readExth", ByteBuffer::class.java, java.nio.charset.Charset::class.java)
         m.isAccessible = true
 
         fun buildExth(records: List<ByteArray>, trailing: ByteArray = byteArrayOf(0, 0, 0, 0)): ByteBuffer {
@@ -88,7 +88,7 @@ class MobiBinaryAndExthTest {
             listOf(stringRec(503, "测试标题"), stringRec(100, "作者A"), stringRec(100, "作者B"), uintRec(121, 42)),
             trailing = byteArrayOf(0, 0, 0, 0)
         )
-        val map = m.invoke(MobiReader(), valid) as Map<String, Any>
+        val map = m.invoke(MobiReader(), valid, Charsets.UTF_8) as Map<String, Any>
         assertEquals("测试标题", map["title"])
         assertEquals(listOf("作者A", "作者B"), map["creator"])
         assertEquals(42, map["boundary"])
@@ -102,7 +102,55 @@ class MobiBinaryAndExthTest {
         badBuf.putInt(0, 0x45585448) // "EXTH"
         badBuf.putInt(4, badArr.size)
         badBuf.putInt(8, 2) // 声称 2 条记录，第 2 条 length=4 非法
-        val map2 = m.invoke(MobiReader(), badBuf) as Map<String, Any>
+        val map2 = m.invoke(MobiReader(), badBuf, Charsets.UTF_8) as Map<String, Any>
         assertEquals("有效标题", map2["title"])
+    }
+
+    @Test
+    fun exthStringAlignmentNulPaddingStrippedAndCp1252CharsetRespected() {
+        val m = MobiReader::class.java.getDeclaredMethod(
+            "readExth", ByteBuffer::class.java, java.nio.charset.Charset::class.java
+        )
+        m.isAccessible = true
+
+        // 按真实 Kindle EXTH 规范构造：value 后补 0x00 直到总长 (8+data) 为 4 的倍数
+        fun paddedStringRec(type: Int, value: ByteArray): ByteArray {
+            var total = 8 + value.size
+            val pad = (4 - total % 4) % 4
+            total += pad
+            val b = ByteArray(total)
+            val bb = ByteBuffer.wrap(b).order(ByteOrder.BIG_ENDIAN)
+            bb.putInt(type)
+            bb.putInt(total)
+            System.arraycopy(value, 0, b, 8, value.size)
+            return b
+        }
+
+        val utf8Title = "星辰书名".toByteArray(Charsets.UTF_8) // 12 bytes -> length=20 no pad
+        val utf8Author = "作者名".toByteArray(Charsets.UTF_8)   // 9 bytes -> length=17 pad 3 个 0x00
+        val cp1252Bytes = "Café Édition".toByteArray(java.nio.charset.Charset.forName("windows-1252"))
+
+        val rec1 = paddedStringRec(503, utf8Title)
+        val rec2 = paddedStringRec(100, utf8Author)
+        val body = rec1 + rec2
+        val arr = ByteArray(12) + body
+        val buf = ByteBuffer.wrap(arr).order(ByteOrder.BIG_ENDIAN)
+        buf.putInt(0, 0x45585448)
+        buf.putInt(4, arr.size)
+        buf.putInt(8, 2)
+
+        val map = m.invoke(MobiReader(), buf, Charsets.UTF_8) as Map<String, Any>
+        assertEquals("星辰书名", map["title"])
+        assertEquals("作者名", map["creator"]?.let { (it as List<*>).first() }) // 末尾 3 个对齐 0 字节已剥除，不带 \u0000
+
+        val cpBody = paddedStringRec(503, cp1252Bytes)
+        val cpArr = ByteArray(12) + cpBody
+        val cpBuf = ByteBuffer.wrap(cpArr).order(ByteOrder.BIG_ENDIAN)
+        cpBuf.putInt(0, 0x45585448); cpBuf.putInt(4, cpArr.size); cpBuf.putInt(8, 1)
+        val cpMap = m.invoke(MobiReader(), cpBuf, java.nio.charset.Charset.forName("windows-1252")) as Map<String, Any>
+        assertEquals("Café Édition", cpMap["title"])
+
+        assertEquals(2, stripTrailingZeroBytes(byteArrayOf(1, 2, 0, 0)).size)
+        assertEquals(0, stripTrailingZeroBytes(byteArrayOf(0, 0)).size)
     }
 }

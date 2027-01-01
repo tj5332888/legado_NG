@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `97825ffec` | 修复 UMD 解压工具 `UmdUtils.decompress` 死循环与 native 资源泄漏：原 `while (!inflater.finished()) { int count = inflater.inflate(buff); baos.write(buff, 0, count); }` 在压缩数据截断/损坏或空输入时 `inflate` 恒返回 0/-1 而 `finished()` 永为 false——没有任何退出条件导致 **100% CPU 永久死循环**且 Java 中断无法打断 native 忙循环（基线实测旧代码测试 JVM 非守护死循环线程持续空转 5 分 30 秒无法退出，强杀进程后 Gradle 才报失败）；且 `inflater.end()` 不在 `finally` 中，`DataFormatException` 时 native zlib 句柄泄漏。改为 count>0 才写缓冲，否则 `needsDictionary` 抛 `DataFormatException`、其余未结束情况抛 `EOFException` 明确退出，`inflater.end()` 放 `finally` 必执行，空数组直接返回空结果；同文件 `readFile` 单字节循环改 8KB 块缓冲读。新增纯 JVM 超时测试 3 条（daemon 线程防挂 CI）全部通过（新代码 35 秒全绿） |
 | `a4a52efc8` | 修复 epublib `StringUtil.collapsePathDots` 目录路径归一越界（被 `NCXDocumentV2`/`NCXDocumentV3` 解析导航目录链接直接调用）：原按索引循环 `parts.remove(i-1)` 处理 `..`——路径以 `../` 开头（i=0，如根 NCX 引用 `../text/ch1.xhtml`）时 `parts.remove(-1)` 抛 `IndexOutOfBoundsException`（基线实测 `Index -1 out of bounds`）；连续多个 `..` 执行 `i-=2` 后下标变负越界；循环上界 `i < parts.size()-1` 漏掉末尾的 `..` 不归一（基线实测 `OEBPS/text/..` 原样未归一）。改为标准栈式归一（空段与 `.` 跳过、`..` 弹栈顶普通段、相对路径上溯超限保留前导 `..` 入栈不崩、绝对路径 `/` 根之上忽略多余 `..`，保留首尾斜杠语义）。新增纯 JVM 测试 2 条（旧基线 2/2 全败）全部通过 |
 | `7353a0c36` | 修复 EPUB 本地读取链三处底层 bug：① `AndroidZipFile.PartialInputStream`（懒加载读章节压缩数据底层流）批量读 `PfdHelper.read` 返回实际字节数 `count` 却按请求的 `len` 执行 `filepos += len`——底层 `Os.read` 短读（如请求 64 只给 5 字节）时跳过未读字节破坏 deflate 流（同参数数学模拟 200 字节只读出 20 字节）；改为按实际 `count` 前进并修单字节 read 先读后增与 `len==0` 契约；② `PfdHelper.read(pfd)` 单字节读取用 `!= -1` 判 EOF，而作者注释已写明 `Os.read` EOF 返回 **0** 非 -1——EOF 时返回共享 `readBuffer[0]` 里残留旧字节而不是 -1；抽纯函数 `singleByteResult` 仅 `count>0` 返回字节；③ `EpubFile` 单例换书/reload/`clear()`/`upBookInfo` 异常分支从不主动关 `sourceArchive`（zip 句柄）与 `fileDescriptor`，`readEpub` 失败也漏关 `zipFile`（只关 PFD）——拆显式缓存字段配 `closeResources()` 统一关闭并清空且幂等；另修文件名去 `.epub` 后缀只剥末尾（不删中间 `.epub`）和 `getImage` 路径 `+` 被 `URLDecoder` 误转空格（改 `UrlUtil.decodePercentBytes` 并加原值回退）。新增 4 条纯 JVM/Robolectric 测试全部通过 |
 | `65381f495` | 修复正文净化 `ContentProcessor` 缓存池并发安全与键碰撞问题（净化业务逻辑本身不变）：① `processors` 原为普通 `HashMap`，后台多线程并发 `get()` 写入与前台改替换规则/MCP 触发 `upReplaceRules()` 遍历并发时存在 `ConcurrentModificationException` 与桶结构竞争——改 `ConcurrentHashMap` 弱一致遍历并顺带原子清理已被 GC 的空引用；② 缓存键原先裸拼接 `bookName + bookOrigin`，不同书如 `("ab","c")` 与 `("a","bc")` 拼成同一字符串 `"abc"` 导致共用同一实例和净化规则快照（书 B 套用书 A 的净化规则，基线实测 `assertNotSame` 失败）——改为 `Pair(bookName, bookOrigin)` 强类型键并用无锁 CAS（`putIfAbsent`/`replace`）循环实现原子共享，实例构造读库在锁外执行。新增 Room 测试 2 条全部通过 |
@@ -145,6 +146,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `a4a52efc8` 构建）：versionName `3.27.010114`，versionCode `28254`，
-  文件名 `legado-ng-feature-release-3.27.010114-vc28254.apk`，
-  APK SHA-256 `305FB16B4AA8D4EA13BBAF0FD61F64A85A311D8C2A3F0AF67A8F3F2931526912`。
+- 2027-01-01 最新稳定包（由 `97825ffec` 构建）：versionName `3.27.010114`，versionCode `28256`，
+  文件名 `legado-ng-feature-release-3.27.010114-vc28256.apk`，
+  APK SHA-256 `1AD580820FF53F8578825428837F1D8F150BC0B05D42375F35A3D4B4E394851B`。

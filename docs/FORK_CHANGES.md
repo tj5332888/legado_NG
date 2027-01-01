@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `98163e4df` | 修复 `BookSource.removeErrorComment`（书源校验 `CheckSourceService` 每次都会调用）破坏用户备注格式：它按 `\n\n` split 移除 `"// Error: "` 块后却用 `joinToString("\n")`（单换行）拼回，与 `addErrorComment` 的 `\n\n` 拼接不对称——即使备注里没有错误块，用户备注原有的空行分段也会在每次书源校验后被压成单换行（基线实测无错误调用即发生 ComparisonFailure）。改为 `joinToString("\n\n")`，无错误时原文不变，纯错误清空契约不变。纯 JUnit 测试 3 条新代码全过、基线 2 条失败 |
 | `fc18bd365` | 修复 EPUB 3 导出导航 `NCXDocumentV3` 对无链接父卷节点（`resource == null` 的纯分组 `TOCReference`，如目录树中间路径节点）的处理：原先跳过父节点并把子节点包成**裸 `<ol>` 直接嵌进父 `<ol>`**（中间无 `<li>` 违反 EPUB 3 nav 规范，且父卷标题丢失）。改为统一走已有的 `writeNavPointStart`（无 href 走 `<span>` 标签、有 href 走 `<a>`）输出规范的 `<li><span>标题</span><ol>…</ol></li>`；并让 `TitledResourceReference.getCompleteHref()` 在 `resource`/`href` 为 null 时返回 `""` 替代 NPE（基线实测 NPE），`PackageDocumentWriter.writeGuideReference` 跳过无资源引用防止 Guide 写出 NPE 或空 href。Robolectric 新测试 2 条 + 既有 EpubWriter 测试 3 条新代码全过、基线 2 条失败 |
 | `d4272b7b5` | **AI 设置 → 搜索服务整合 DSH `dsh-free-search` 插件（v1.8.1）**：新增 6 个免 Key 服务——`免费聚合搜索`（自动回退链：DuckDuckGo HTML → Bing 网页 → AnySearch 免费档 → SearXNG 公共实例 → Exa 匿名 MCP，自动跳过报错/限流/无关缓存页并按 URL 去重）及独立直连引擎 `DuckDuckGo`、`DuckDuckGo Lite`、`Bing 网页`、`AnySearch 免费档`（Key 被 401/403 拒绝自动忽略回退匿名档）、`SearXNG 元搜索`（默认插件 6 个公共实例自动故障转移、支持自定义逗号分隔实例）。原生移植插件的 `uddg`/`bing ck/a`（`u` base64url `a1`）链接解包与 `looksRelevant` 词面重叠无关结果过滤；免 Key 服务同样支持 `search_web` 与 `read_web_url`（Jsoup 正文抽取），测试调试面板可直接免 Key 搜索/抓网页。`available` 对 `keyless` 不再要求 API Key，UI 卡片不再误显缺 Key 警告，附 6 篇帮助文档与中英文字符串。测试：新增纯 JUnit 7 条 + 既有外置搜索 25 条 + 编解码 12 条 + 配置页 UI 交互与全部 11 个服务帮助资产校验 12 条共 56 条全过，`verifyNgDesignSystem` 通过 |
 | `f40d06b85` | 修复 epublib 四个域模型类小问题集合：① `MediaTypes.determineMediaType` 剥离 `?query`/`#fragment` 再判后缀（`cover.png?w=200` 原误判为 `UNKNOWN`，基线实测），且不再让 `UNKNOWN` 的空后缀 `""` 匹配 `null` 输入（保留未知非空扩展名回退 `UNKNOWN` 契约防止 `PackageDocumentWriter` 跳过漏打包）；② `getMediaTypeByName` 增加 trim + `Locale.ROOT` 小写兜底索引（OPF `media-type="IMAGE/JPEG"` 原查不到，MIME 按 RFC 2045 大小写不敏感）；③ `Guide` 封面查找原 `coverPageIndex` 初值误写 `-1` 跳过初始化且 `getReferences()` 外部直接增删后缓存过期，改为每次实时定位并防 null type、大小写不敏感（基线实测外部 add 封面返回 null）；④ `GuideReference` 的 `type.toLowerCase()` 改 `Locale.ROOT`（土耳其语 `INDEX`→`ındex` 基线实测）及 `MediaType.equals` 判 `name==null` 防空指针。纯 JUnit 4 条新代码全过、基线 4 条全败 |
@@ -200,6 +201,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `fc18bd365` 构建）：versionName `3.27.010204`，versionCode `28364`，
-  文件名 `legado-ng-feature-release-3.27.010204-vc28364.apk`，
-  APK SHA-256 `5AF130781D6FDFC47685F816E587A3EDF7977F62C89CB5A99C1090AB4F528876`。
+- 2027-01-02 最新稳定包（由 `98163e4df` 构建）：versionName `3.27.010204`，versionCode `28366`，
+  文件名 `legado-ng-feature-release-3.27.010204-vc28366.apk`，
+  APK SHA-256 `3940A4746CDDF026B9854F73665D80D15E3B6B3A719964B82FD78386DF574DF5`。

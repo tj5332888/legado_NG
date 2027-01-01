@@ -29,7 +29,12 @@ internal class AiExternalWebTurn(
             add(service.chatResultCount)
             // Keep existing receipt keys for searches using the default options.
             when (service.provider) {
-                AiExternalSearchProvider.DEEPSEEK, AiExternalSearchProvider.TINYFISH, AiExternalSearchProvider.EXA -> Unit
+                AiExternalSearchProvider.DEEPSEEK, AiExternalSearchProvider.TINYFISH, AiExternalSearchProvider.EXA,
+                AiExternalSearchProvider.FREE_SEARCH, AiExternalSearchProvider.DDG, AiExternalSearchProvider.DDG_LITE,
+                AiExternalSearchProvider.BING, AiExternalSearchProvider.ANYSEARCH -> Unit
+                AiExternalSearchProvider.SEARXNG -> if (service.customInstances.isNotBlank()) {
+                    add(service.customInstances)
+                }
                 AiExternalSearchProvider.DOUBAO -> if (service.doubaoMode != AiDoubaoSearchMode.CUSTOM) {
                     add(service.doubaoMode.id)
                 }

@@ -523,7 +523,8 @@ class AiExternalSearchTest {
         val defaults = AiExternalSearchSettings()
         assertEquals(AiExternalSearchProvider.entries.toList(), defaults.services.map { it.provider })
         assertTrue(defaults.services.all { it.enabled })
-        assertTrue(defaults.services.none { it.available })
+        assertTrue(defaults.services.filter { it.provider.keyless }.all { it.available })
+        assertTrue(defaults.services.filterNot { it.provider.keyless }.none { it.available })
         assertNull(defaults.activeService())
 
         val gson = Gson()
@@ -596,14 +597,15 @@ class AiExternalSearchTest {
     fun keepsEachKnownServiceOnceWhenRestoringAPartialSavedOrder() {
         val json = """{"service_order":["exa","unknown",null,"tavily","exa"]}"""
         val settings = Gson().fromJson(json, AiExternalSearchSettings::class.java)
+        val partial = listOf(
+            AiExternalSearchProvider.EXA,
+            AiExternalSearchProvider.TAVILY,
+            AiExternalSearchProvider.DEEPSEEK,
+            AiExternalSearchProvider.DOUBAO,
+            AiExternalSearchProvider.TINYFISH,
+        )
         assertEquals(
-            listOf(
-                AiExternalSearchProvider.EXA,
-                AiExternalSearchProvider.TAVILY,
-                AiExternalSearchProvider.DEEPSEEK,
-                AiExternalSearchProvider.DOUBAO,
-                AiExternalSearchProvider.TINYFISH,
-            ),
+            partial + AiExternalSearchProvider.entries.filterNot { it in partial },
             settings.services.map(AiExternalSearchService::provider),
         )
     }
@@ -635,6 +637,8 @@ class AiExternalSearchTest {
                 AiExternalSearchProvider.TAVILY -> 20
                 AiExternalSearchProvider.TINYFISH -> 10
                 AiExternalSearchProvider.EXA -> 100
+                AiExternalSearchProvider.FREE_SEARCH, AiExternalSearchProvider.DDG, AiExternalSearchProvider.DDG_LITE,
+                AiExternalSearchProvider.BING, AiExternalSearchProvider.ANYSEARCH, AiExternalSearchProvider.SEARXNG -> 20
             }
             assertEquals(1..max, settings.resultCountRange)
             assertEquals(10, settings.copy(resultCount = max).chatResultCount)

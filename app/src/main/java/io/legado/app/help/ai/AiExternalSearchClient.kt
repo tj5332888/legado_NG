@@ -125,11 +125,16 @@ private val externalSearchHttp by lazy {
 
 /** The same Search/Fetch adapter is used by the setup test and normal chat turns. */
 internal class AiExternalSearchClient(private val client: OkHttpClient = externalSearchHttp) {
+    private val freeSearchRunner by lazy { AiFreeSearchRunner(client) }
+
     suspend fun execute(
         service: AiExternalSearchService,
         tool: AiExternalSearchTool,
         input: String,
     ): List<AiExternalWebPage> {
+        if (service.provider.keyless) {
+            return freeSearchRunner.execute(service, tool, input)
+        }
         val request = prepareRequest(service, tool, input, service.chatResultCount)
         return readPayload(request.http, service.provider, tool) { payload ->
             when (tool) {
@@ -156,7 +161,8 @@ internal class AiExternalSearchClient(private val client: OkHttpClient = externa
     }
 
     suspend fun searchForDebug(service: AiExternalSearchService, query: String) =
-        debug(service, AiExternalSearchTool.SEARCH, query) { payload, request ->
+        if (service.provider.keyless) freeSearchRunner.searchForDebug(service, query)
+        else debug(service, AiExternalSearchTool.SEARCH, query) { payload, request ->
             val key = service.apiKey.trim()
             val hits = service.decodeSearchHits(payload)
             // TinySearch returns a page of results and has no result count parameter.
@@ -175,7 +181,8 @@ internal class AiExternalSearchClient(private val client: OkHttpClient = externa
         }
 
     suspend fun fetchForDebug(service: AiExternalSearchService, url: String) =
-        debug(service, AiExternalSearchTool.READ_LINK, url) { payload, request ->
+        if (service.provider.keyless) freeSearchRunner.fetchForDebug(service, url)
+        else debug(service, AiExternalSearchTool.READ_LINK, url) { payload, request ->
             val key = service.apiKey.trim()
             val page = service.provider.decodePage(payload, request.input)
             page.copy(

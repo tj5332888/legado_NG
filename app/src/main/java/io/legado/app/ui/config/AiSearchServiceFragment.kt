@@ -244,7 +244,7 @@ internal fun AiSearchServiceList(
                         host = item.provider.host.takeUnless { it == item.displayName }.orEmpty(),
                         iconRes = item.provider.iconRes,
                         enabled = item.enabled,
-                        keyConfigured = item.apiKey.isNotBlank(),
+                        keyConfigured = item.provider.keyless || item.apiKey.isNotBlank(),
                         modifier = Modifier.ngDraggedItem(reorderState, serviceId),
                         capabilityTags = capabilityTags,
                         trailingContent = if (canReorder) {
@@ -356,10 +356,12 @@ private fun AiSearchServiceForm(
                 onValueChange = { name -> onUpdateService { it.copy(name = name) } },
             )
             NgPasswordField(
-                label = stringResource(if (service.provider == AiExternalSearchProvider.DOUBAO) {
-                    R.string.ai_search_doubao_key
-                } else {
-                    R.string.ai_api_key
+                label = stringResource(when (service.provider) {
+                    AiExternalSearchProvider.DOUBAO -> R.string.ai_search_doubao_key
+                    AiExternalSearchProvider.ANYSEARCH, AiExternalSearchProvider.SEARXNG -> R.string.ai_search_api_key_optional
+                    AiExternalSearchProvider.FREE_SEARCH, AiExternalSearchProvider.DDG,
+                    AiExternalSearchProvider.DDG_LITE, AiExternalSearchProvider.BING -> R.string.ai_search_api_key_optional_plain
+                    else -> R.string.ai_api_key
                 }),
                 value = service.apiKey,
                 onValueChange = { key -> onUpdateService { it.copy(apiKey = key) } },
@@ -375,7 +377,14 @@ private fun AiSearchServiceForm(
                 readOnly = true,
             )
             when (service.provider) {
-                AiExternalSearchProvider.DEEPSEEK, AiExternalSearchProvider.TINYFISH, AiExternalSearchProvider.EXA -> Unit
+                AiExternalSearchProvider.DEEPSEEK, AiExternalSearchProvider.TINYFISH, AiExternalSearchProvider.EXA,
+                AiExternalSearchProvider.FREE_SEARCH, AiExternalSearchProvider.DDG, AiExternalSearchProvider.DDG_LITE,
+                AiExternalSearchProvider.BING, AiExternalSearchProvider.ANYSEARCH -> Unit
+                AiExternalSearchProvider.SEARXNG -> NgFormField(
+                    label = stringResource(R.string.ai_search_searxng_instances),
+                    value = service.customInstances,
+                    onValueChange = { value -> onUpdateService { it.copy(customInstances = value) } },
+                )
                 AiExternalSearchProvider.DOUBAO -> NgFormSelectRow(
                     title = stringResource(R.string.ai_search_doubao_mode),
                     selectedValue = service.doubaoMode.name,
@@ -543,6 +552,11 @@ internal val AiExternalSearchProvider.iconRes: Int
         AiExternalSearchProvider.TAVILY -> R.drawable.ic_search_tavily
         AiExternalSearchProvider.TINYFISH -> R.drawable.ic_search_tinyfish
         AiExternalSearchProvider.EXA -> R.drawable.ic_search_exa
+        AiExternalSearchProvider.FREE_SEARCH -> R.drawable.ic_search
+        AiExternalSearchProvider.DDG, AiExternalSearchProvider.DDG_LITE -> R.drawable.ic_search_tavily
+        AiExternalSearchProvider.BING -> R.drawable.ic_search_exa
+        AiExternalSearchProvider.ANYSEARCH -> R.drawable.ic_search_tinyfish
+        AiExternalSearchProvider.SEARXNG -> R.drawable.ic_menu_tabler_search
     }
 
 @Composable

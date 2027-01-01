@@ -67,6 +67,8 @@ internal fun AiExternalSearchService.buildSearchRequest(
                 })
                 "/search"
             }
+            AiExternalSearchProvider.FREE_SEARCH, AiExternalSearchProvider.DDG, AiExternalSearchProvider.DDG_LITE,
+            AiExternalSearchProvider.BING, AiExternalSearchProvider.ANYSEARCH, AiExternalSearchProvider.SEARXNG -> invalidResponse()
         }
         AiExternalSearchTool.READ_LINK -> when (provider) {
             AiExternalSearchProvider.DEEPSEEK -> {
@@ -94,6 +96,8 @@ internal fun AiExternalSearchService.buildSearchRequest(
                 body.addProperty("text", true)
                 "/contents"
             }
+            AiExternalSearchProvider.FREE_SEARCH, AiExternalSearchProvider.DDG, AiExternalSearchProvider.DDG_LITE,
+            AiExternalSearchProvider.BING, AiExternalSearchProvider.ANYSEARCH, AiExternalSearchProvider.SEARXNG -> invalidResponse()
         }
     }
     return Request.Builder().url(provider.baseUrl + path)
@@ -160,6 +164,11 @@ internal fun AiExternalSearchService.decodeSearchHits(payload: JsonObject): List
                     "", isoDate(entry.searchText("publishedDate")),
                 )
             }
+            AiExternalSearchProvider.FREE_SEARCH, AiExternalSearchProvider.DDG, AiExternalSearchProvider.DDG_LITE,
+            AiExternalSearchProvider.BING, AiExternalSearchProvider.ANYSEARCH, AiExternalSearchProvider.SEARXNG -> searchHit(
+                entry.searchText("url"), entry.searchText("title"), entry.searchText("snippet"),
+                entry.searchText("snippet"), entry.searchText("siteName"), isoDate(entry.searchText("publishedDate")),
+            )
         }
     }
     if (hits.isEmpty() && !results.isEmpty) invalidResponse()
@@ -228,6 +237,9 @@ internal fun AiExternalSearchProvider.decodePage(payload: JsonObject, address: S
         val textField = if (this == AiExternalSearchProvider.TAVILY) "raw_content" else "text"
         page(url, result.searchText("title"), result.searchText(textField))
     }
+    AiExternalSearchProvider.FREE_SEARCH, AiExternalSearchProvider.DDG, AiExternalSearchProvider.DDG_LITE,
+    AiExternalSearchProvider.BING, AiExternalSearchProvider.ANYSEARCH, AiExternalSearchProvider.SEARXNG ->
+        page(address, payload.searchText("title"), payload.searchText("text"))
 }
 
 private fun page(url: String, title: String, text: String): AiExternalWebPage {

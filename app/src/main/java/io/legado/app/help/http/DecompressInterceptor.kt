@@ -51,7 +51,7 @@ object DecompressInterceptor : Interceptor {
         }
     }
 
-    private fun deflateInputStream(stream: java.io.InputStream): InflaterInputStream {
+    internal fun deflateInputStream(stream: java.io.InputStream): InflaterInputStream {
         val marked = if (stream.markSupported()) stream else BufferedInputStream(stream, 8192)
         marked.mark(4)
         val first = marked.read()

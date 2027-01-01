@@ -129,7 +129,7 @@ internal fun Response.decompressForText(): Response {
     val rawBody = body ?: return this
     val source = when (encodings.first()) {
         "gzip", "x-gzip" -> GZIPInputStream(rawBody.byteStream()).source().buffer()
-        "deflate" -> InflaterInputStream(rawBody.byteStream(), Inflater(true)).source().buffer()
+        "deflate" -> DecompressInterceptor.deflateInputStream(rawBody.byteStream()).source().buffer()
         else -> return this
     }
     return newBuilder()

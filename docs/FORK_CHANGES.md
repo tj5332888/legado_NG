@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `e8d261094` | 修复书源变量磁盘缓存 `RuleBigDataHelp` 并发安全问题：变量值与 `bookUrl.txt`/`origin.txt` 标记原先非原子 `writeText`（并发读会读到截断空串/半截值，且 `clearInvalid` 读到半截标记会误删正在写入的目录）改为全部走 `writeTextAtomic` 并先写标记后写值；三个 `get*Variable` 修 `if(exists()) readText()` 的 TOCTOU 竞态（压测中真实复现 `FileNotFoundException`）改 `runCatching` 读不到返回 null；`clearInvalid` 删目录传 `deleteRootDir=true` 不留空壳。顺带修 `FileUtils.appendText` 不建父目录且用默认编码（改先建父目录+UTF-8）。新增测试 3 条，相关共 8 条通过 |
 | `28816e4d1` | 修复 `FileUtils` 一批文件工具缺陷：① `listFiles(path, allowExtension: String?)` 传 null 时调 `allowExtension = null` 命中自身重载无限递归 `StackOverflowError`；② `listDirs` 排除目录与 `listFiles` 扩展名过滤用 `contentDeepToString().contains` 字符串子串匹配误伤同名子串目录/扩展名（改精确匹配并只列文件）；③ `delete` 递归循环对已删子项重复删导致恒返回 false、`deleteRootDir=false` 残留空子目录，以及 `deleteResolveEBUSY` 先 rename 失败就不删原文件；④ `getExtension` 无扩展名返回写死 `"ext"` 且误判目录/query 中的点；⑤ `SortByTime`/`SortBySize` 相等返回 1 违反比较器契约且时间升降序反了；另修 `FilePickerViewModel` 建文件夹路径 `contains` 前缀绕过。新增纯 JVM 测试 5 条，相关 8 条通过 |
 | `539e765df` | 参考 HapeLee PR `#2791` 增强 AI 模型目录数值字段解析：NG 的 `positiveInt` 虽不会被对象 `context_window` 搞崩列表，但 `asString.toIntOrNull()` 会漏掉科学计数法（`1.28e5`）和 `128000.0` 写法，且拒绝数字字符串和 `{"default":...}` 对象结构导致上下文窗口参数丢失。改用 `BigDecimal` 解析并兼容 `default` 字段（保持正整数与 Int 上限约束）。新增测试 2 条，模型目录相关共 52 条通过（另经 `git stash` 基线验证确认 `DeepSeekModelSettingsTest`/`AiBookSearchAvailabilityTest` 各 1 个失败为既存断言不同步） |
 | `ccb2c1d19` | 修复两处工具函数边界：① `quoteReplacementJs()` 只转义 `\` 不转义 `$`，而它唯一调用处是 `RegexExtensions` 传给 Java `Matcher.appendReplacement`——JS 净化返回含 `$`（如价格 `$5`）的文本会被当分组引用抛 `No group N` 或篡改文本，改为标准 `Matcher.quoteReplacement`（同时转义 `\` 和 `$`）；② `isHex()` 空串（空集全真）与奇数长度也返回 true，致 `SymmetricCryptoAndroid.decrypt` 对奇数长度 hex 调 `decodeHex` 报错、对奇数长度无填充 Base64 纯 hex 字符误判分支，改为要求非空且偶数长度。新增纯 JVM 测试 2 条，相关共 6 条通过 |
@@ -119,6 +120,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010107`，versionCode `28202`，
-  文件名 `legado-ng-feature-release-3.27.010107-vc28202.apk`，
-  APK SHA-256 `6567BDF11E71B1AEB8931D5842141E58DC9A6D07ADBD7D4D97C3B8D4CD2C39BE`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010108`，versionCode `28204`，
+  文件名 `legado-ng-feature-release-3.27.010108-vc28204.apk`，
+  APK SHA-256 `EEADBCEC6B6ECE7FE4851BE8B5871BB2BC5A1D5A53A635BC6A80AADD56F80085`。

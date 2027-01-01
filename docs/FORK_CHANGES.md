@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `d16cbb3df` | 修复 AI 流式响应共享 SSE 解析器 `readAiSseFrames`（`AiChatCodec.kt`，Claude 与 Gemini `readStream` 共用且回调内直接 `JsonParser.parseString(data)`）两处不符合 WHATWG SSE 规范的边界：① 未剥流首 UTF-8 BOM（`\uFEFF`），首行若为 `\uFEFFevent: message_start` 事件名被吞（首帧以 `event=null` 派发导致类型回退识别失败，基线实测 `message_start` 变 `null`），首行若为 `data:` 则首帧整帧丢失；改为首行 `removePrefix("\uFEFF")`。② 空 `data` 保活帧（裸 `data:` 或 `data: `）因列表非空而回调 `accept("")`——调用方对空串 `parseString` 直接抛 `JsonSyntaxException` 中断整条 AI 流（基线实测多派发 2 个空 payload）；改为按规范拼接后 `payload` 为空串不派发但仍重置 event/data 缓冲。多行 data `\n` 拼接、只剥冒号后一个空格、注释忽略不变。纯 JUnit 测试 3 条新代码全过、基线 2 条修复断言全败（守卫同过） |
 | `e902479e3` | 修复视频弹幕解析器 `BiliDanmukuParser`（SAX）三个经典 bug：① `startElement` 对 `<d>` 的 `p` 属性空值未判直接 `split`（NPE）、未判逗号字段数（`p="12"` 越界）、未捕获 `NumberFormatException`，而外层 `parse()` 只 catch `SAXException`/`IOException`——上游 XML 混入一条脏 `<d>` 节点导致整份弹幕解析中断失败；改为单条容错跳过 + `parse()` 兜底 catch RuntimeException。② `characters()` 每次直接 `fillText` 覆盖文本——SAX 规范允许文本分块多次回调，弹幕只剩最后一段且高级弹幕半截 JSON 解析失败被丢；改为 `textBuffer` 累积到 `</d>` 再一次性解析文本与高级弹幕参数（高级弹幕参数解析整体容错只丢单条）。③ 手动 `decodeXmlString` 二次解码实体（SAX 已解码过一次，用户字面写的 `&amp;` 被错解成 `&`）——删除手动实体替换。Robolectric 测试 3 条新代码全过、旧基线 3/3 全败（精确复现 NPE、只剩末段、二次转义） |
 | `6f30861a2` | 修复 NG 自研 EPUB 正文图片路径解析把文件名中的 `+` 变成空格： `model/epub/EpubBodyReader.kt` 对相对 `img.src` 走 `URI(href).resolve(src)` 后用 `java.net.URLDecoder.decode(..., "UTF-8")` 解码——`URLDecoder` 按表单规则把合法路径字符 `+` 解码成空格，导致文件名带 `+`（如 `pic+1.png`）的图片在包内查不到路径无法显示。改用第 78 轮在 `modules/book` 加的 `me.ag2s.epublib.util.URLEncodeUtil.decode(String)`（保留 `+`、只解合法 `%XX` 为 UTF-8、容错裸 `%`），中文等百分号编码解码结果保持兼容。纯 JUnit 测试 1 条新代码通过、旧基线实测输出 `OEBPS/text/a b.png` 断言失败 |
 | `db4602e8a` | 修复 `AnalyzeByJSoup` 取 `@html` 时原地修改共享 DOM 树：`getResultLast` 的 `"html"` 分支直接 `elements.select("script").remove()` 和 `style.remove()`——`elements` 元素是原 Jsoup 解析树的子节点引用，而 `AnalyzeRule` 对同一正文会缓存复用同一个 `analyzeByJSoup` 实例，只要一条规则取过 html，原树里的 script/style 就被永久物理删除，后续规则再想读取内嵌 script 的参数/属性时查不到节点。改为对选中元素 `clone()` 深拷贝得到独立副本 `clean` 后再移除 script/style——返回的 HTML 字符串与原先完全一致，但原解析树不被污染。纯 JUnit 测试 2 条（@CSS 与普通规则两路）新代码全过、旧基线 2/2 全败（后续 `script@data-keep` 查不到） |
@@ -179,6 +180,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `e902479e3` 构建）：versionName `3.27.010123`，versionCode `28322`，
-  文件名 `legado-ng-feature-release-3.27.010123-vc28322.apk`，
-  APK SHA-256 `32340032404E36AE40A154C792BC9044DA40F6DAE8C3318F26C02480581FC42B`。
+- 2027-01-01 最新稳定包（由 `d16cbb3df` 构建）：versionName `3.27.010123`，versionCode `28324`，
+  文件名 `legado-ng-feature-release-3.27.010123-vc28324.apk`，
+  APK SHA-256 `B260C1DA23BD7F2BE6D48822A35AD412B818A542C4BD270BB79FB46D062C558B`。

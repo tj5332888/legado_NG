@@ -42,18 +42,20 @@ class BodyUploadProvider(private val body: RequestBody) : UploadDataProvider(), 
             fillBuffer()
         }
         check(byteBuffer.hasRemaining()) { "Cronet passed a buffer with no bytes remaining" }
-        var read: Int
-        var bytesRead = 0
-        while (bytesRead == 0) {
-            read = buffer.read(byteBuffer)
-            bytesRead += read
+        val read = buffer.read(byteBuffer)
+        if (read < 0) {
+            // 已读到末尾（空请求体或上一轮已读完）：必须告知 finalChunk=true 结束上传，不能回 false 无限空转
+            uploadDataSink.onReadSucceeded(true)
+            return
         }
-        uploadDataSink.onReadSucceeded(false)
+        // 本次读取后缓冲区已耗尽则为最后一块（传 true），否则继续传 false 等待下一次 read 回调
+        uploadDataSink.onReadSucceeded(buffer.exhausted())
     }
 
     @Throws(IOException::class)
     override fun rewind(uploadDataSink: UploadDataSink) {
-        check(body.isOneShot()) { "Okhttp RequestBody is oneShot" }
+        // OkHttp isOneShot()==true 表示只能发送一次不可重放，禁止 rewind；可重放请求体才允许重绕重发（原判断写反）
+        check(!body.isOneShot()) { "Okhttp RequestBody is oneShot and cannot be rewound" }
         filled = false
         fillBuffer()
         uploadDataSink.onRewindSucceeded()

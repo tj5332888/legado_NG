@@ -56,7 +56,6 @@ import splitties.init.appCtx
 import splitties.systemservices.notificationManager
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URI
 import java.util.concurrent.Executors
 import kotlin.math.min
 
@@ -117,15 +116,16 @@ class CheckSourceService : BaseService() {
             toastOnUi("已有书源在校验,等完成后再试")
             return
         }
+        val distinctIds = ids.distinct()
         checkJob = lifecycleScope.launch(searchCoroutine) {
             flow {
-                for (origin in ids) {
+                for (origin in distinctIds) {
                     appDb.bookSourceDao.getBookSource(origin)?.let {
                         emit(it)
                     }
                 }
             }.onStart {
-                originSize = ids.size
+                originSize = distinctIds.size
                 finishCount = 0
                 notificationMsg = getString(R.string.progress_show, "", 0, originSize)
                 upNotification()
@@ -226,10 +226,9 @@ class CheckSourceService : BaseService() {
     private suspend fun isDomainReachable(domain: String): Boolean {
         return kotlin.runCatching {
             withTimeout(2000) {
-                val url = URI(domain.substringBefore("#"))
-                val port = url.port.takeIf { it > 0 } ?: 80
+                val endpoint = resolveSourceProbeEndpoint(domain) ?: return@withTimeout false
                 Socket().use { socket ->
-                    socket.connect(InetSocketAddress(url.host, port), 1600)
+                    socket.connect(InetSocketAddress(endpoint.first, endpoint.second), 1600)
                     true
                 }
             }
@@ -316,10 +315,7 @@ class CheckSourceService : BaseService() {
             }
             //校验目录
             markStage(source, CheckSourceStage.CATALOG)
-            val toc = WebBook.getChapterListAwait(source, book).getOrThrow().asSequence()
-                .filter { !(it.isVolume && it.url.startsWith(it.title)) }
-                .take(2)
-                .toList()
+            val toc = pickCheckChapters(WebBook.getChapterListAwait(source, book).getOrThrow())
             val nextChapterUrl = toc.getOrNull(1)?.url ?: toc.first().url
             if (!CheckSource.checkContent) {
                 return

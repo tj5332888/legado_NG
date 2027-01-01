@@ -29,7 +29,7 @@ object CheckSource {
         Debug.isChecking = true
         val selectedIds = sources.map {
             it.bookSourceUrl
-        }
+        }.distinct()
         IntentData.put("checkSourceSelectedIds", selectedIds)
         context.startService<CheckSourceService> {
             action = IntentAction.start

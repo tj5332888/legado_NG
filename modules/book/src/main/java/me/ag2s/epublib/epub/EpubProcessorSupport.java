@@ -9,11 +9,11 @@ import org.xmlpull.v1.XmlSerializer;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.UnsupportedEncodingException;
 import java.io.Writer;
-import java.net.URL;
 import java.util.Objects;
 
 import javax.xml.parsers.DocumentBuilder;
@@ -37,33 +37,20 @@ public class EpubProcessorSupport {
         init();
     }
 
+    /**
+     * container.xml / OPF / NCX 均使用非校验解析（setValidating(false)），外部 DTD 不应参与联网或文件加载。
+     * 原实现用可变 previousLocation 拼 classpath 路径：相对文件名被展开成 file:// CWD 后拼出 "null/..."、
+     * 只识别 "http:" 漏掉 "https:"、嵌套实体共享 previousLocation 导致错加载 .ent 后报 i18n 语法错。
+     * 这里对外部实体统一返回空 InputSource：不访问网络与文件系统，同时保留文档内部 DOCTYPE 子集自定义实体。
+     */
     static class EntityResolverImpl implements EntityResolver {
 
-        private String previousLocation;
-
         @Override
-        public InputSource resolveEntity(String publicId, String systemId)
-                throws IOException {
-            String resourcePath;
-            if (systemId.startsWith("http:")) {
-                URL url = new URL(systemId);
-                resourcePath = "dtd/" + url.getHost() + url.getPath();
-                previousLocation = resourcePath
-                        .substring(0, resourcePath.lastIndexOf('/'));
-            } else {
-                resourcePath =
-                        previousLocation + systemId.substring(systemId.lastIndexOf('/'));
-            }
-
-            if (Objects.requireNonNull(this.getClass().getClassLoader()).getResource(resourcePath) == null) {
-                throw new RuntimeException(
-                        "remote resource is not cached : [" + systemId
-                                + "] cannot continue");
-            }
-
-            InputStream in = Objects.requireNonNull(EpubProcessorSupport.class.getClassLoader())
-                    .getResourceAsStream(resourcePath);
-            return new InputSource(in);
+        public InputSource resolveEntity(String publicId, String systemId) {
+            InputSource empty = new InputSource(new StringReader(""));
+            empty.setPublicId(publicId);
+            if (systemId != null) empty.setSystemId(systemId);
+            return empty;
         }
     }
 

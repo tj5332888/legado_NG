@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `ec0969a26` | 修复 JS 书源仅修改点评规则 `ruleReview` 时保存被静默丢弃：`JsSourceUpsert.save` 在 `prepareForSave` 判为未变更时直接 `return old`（既不写数据库也不刷新 `lastUpdateTime`），而判变更的 `equalIgnoringManagedUpdateTime` 比了 `exploreScreen`/`eventListener`/`customButton` 却漏了 `ruleReview`（`BookSource.equal` 本身也不比它，编辑页的 `hasSameEditorConfiguration` 专门补了它）。补上与编辑器一致的空值规范化比较 `(ruleReview ?: ReviewRule()) == (...)`，既识别真实变更落库，又保持 `null` 与默认空规则视为未变。纯 JUnit 2 条新代码全过、基线变更用例失败 |
 | `79d8e493c` | 往返测试（`EpubWriter` 导出 → NG 严格解析器 `EpubPackageParser` 读回）抓到 **NG 自己导出的 EPUB3 被 NG 自己拒读**：`EpubFormatException: Duplicate manifest id: htmltoc`。原因是 `PackageDocumentWriter.writeManifest` 对 EPUB3 硬编码先写一个 `id="htmltoc"` 导航项，下面循环又遍历 `book.getResources()` 里的 `tocResource` 再写一次（`writeItem` 只跳过 `mediaType == NCX` 的 EPUB2 tocResource，EPUB3 的 `tocResource` 是 `application/xhtml+xml` 不被跳过）；同时 `writeItem` 从不输出 `resource.getProperties()`，`properties="nav"` 及 `mathml`/`svg` 等资源属性全部丢失。修复为 EPUB3 移除硬编码重复项统一由循环按实际 `tocResource` 写出，`writeItem` 补写非空 `properties` 属性。测试新往返 2 条（含 `<span>` 纯卷父节点层级标题读回与 properties 断言）+ 既有 5 条共 7 条新代码全过、基线 1 条往返失败 |
 | `3dea110e3` | 修复 EPUB 元数据 XML（`container.xml`、`content.opf`、目录 NCX，均经 `ResourceUtil.getAsDocument`）带 `<!DOCTYPE ...>` 时外部 DTD 解析失败导致书打不开/目录解析报错：`EpubProcessorSupport.EntityResolverImpl` 原只认 `http:`（漏 `https:`）且用共享可变 `previousLocation` 拼 classpath 路径——基线实测① 相对 DTD 文件名被 JAXP 展开成进程 CWD 的 `file://` 后拼出 `"null/ncx-2005-1.dtd"` 抛 `remote resource is not cached`；② 标准 HTTP NCX DTD 嵌套实体加载错乱报 `SAXParseException ... "i18n"`；③ HTTPS DTD 同样抛未缓存错误。非校验解析（`setValidating(false)`）根本不需要外部 DTD：改为外部实体统一返回空 `InputSource(StringReader(""))`，不访问网络/本地文件，同时文档内部 DOCTYPE 自定义实体与 XML 内置实体仍正常展开。新测试 3 条 + 既有导出测试 3 条新代码全过、基线 3 条新用例全败 |
 | `5541d2ed5` | 修复主 HTTP 客户端透明解压拦截器 `DecompressInterceptor`（装在 `HttpHelper` 主 `okHttpClient` 上，覆盖默认书源/订阅/封面请求）的 deflate 格式错误：HTTP `Content-Encoding: deflate` 按 RFC 7230/1950 是带 zlib 头的格式，原代码却写死 `Inflater(true)`（nowrap=true 纯裸 deflate），导致服务器返回标准 zlib deflate 时把 zlib 头当 stored 块读，抛 `ZipException: invalid stored block lengths`（本地 HttpServer + `DeflaterOutputStream` 基线实测精确抛此错）。改为预读前两字节做 RFC 1950 zlib 头校验（CM=8、CINFO≤7、`%31==0`、无 FDICT）自动选 `Inflater(false)`，非 zlib 头回退裸流 `Inflater(true)` 兼容不规范服务器；同时修复构造 `GZIPInputStream` 头部预读异常时未关闭原响应体的泄漏。新测试 3 条 + 既有解压测试 4 条新代码全过、基线 1 条失败 |
@@ -206,6 +207,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `79d8e493c` 构建）：versionName `3.27.010205`，versionCode `28376`，
-  文件名 `legado-ng-feature-release-3.27.010205-vc28376.apk`，
-  APK SHA-256 `A698735FF68FDE1AB5488FF799E01289D1A14F36533BCA4F834F2FCAD8F16A70`。
+- 2027-01-02 最新稳定包（由 `ec0969a26` 构建）：versionName `3.27.010206`，versionCode `28378`，
+  文件名 `legado-ng-feature-release-3.27.010206-vc28378.apk`，
+  APK SHA-256 `24180F6BBDCF23DC06E2950EB4D497701930CD26C290C2A0761880B7A9D41240`。

@@ -37,14 +37,17 @@ suspend fun OkHttpClient.newCallResponse(
 ): Response {
     val requestBuilder = Request.Builder()
     requestBuilder.apply(builder)
-    var response: Response? = null
-    for (i in 0..retry) {
-        response = newCall(requestBuilder.build()).await()
-        if (response.isSuccessful) {
+    // retry 表示首次失败后的额外重试次数；负数按 0 处理避免空循环触发 response!! NPE。
+    val maxRetry = retry.coerceAtLeast(0)
+    for (i in 0..maxRetry) {
+        val response = newCall(requestBuilder.build()).await()
+        if (response.isSuccessful || i == maxRetry) {
             return response
         }
+        // 非成功且还要重试的响应不会返回给调用方，重试前必须 close 释放底层连接供下一请求复用
+        response.close()
     }
-    return response!!
+    throw IllegalStateException("Unreachable")
 }
 
 suspend fun OkHttpClient.newCallResponseBody(
@@ -75,7 +78,9 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { block ->
         }
 
         override fun onResponse(call: Call, response: Response) {
-            block.resume(response)
+            // 协程若已取消（或恢复后尚未消费即被取消），onCancellation 兜底关闭 response，
+            // 防止取消竞态下迟到的响应被静默丢弃而泄漏底层连接与响应流。
+            block.resume(response, onCancellation = { _, resp, _ -> resp.close() })
         }
     })
 

@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `a1c44f8e6` | 修复 MOBI 元数据字段残留对齐 NUL 与编码错解：Kindle 规范规定 EXTH 记录按 4 字节对齐补 `0x00` 且 `length` 包含对齐填充字节，原 `readExth` 直接 `readString(length-8)` 把补零字节一起解码进字符串，导致 `title`/`creator`/`publisher` 等字段末尾残留 1~3 个不可见 `\u0000` 写进 `Book` 数据库（书名/作者比对与搜索匹配可能异常）；且 EXTH 字符串解码写死默认 UTF-8 忽略书头声明的 `encoding=1252`（cp1252 欧美书籍重音字符如 `é` 全变 ``）。改为抽出 `stripTrailingZeroBytes` 先按字节剥尾部补零再按 `mobiHeader.encoding` 选择的字符集（65001→UTF-8、1252→windows-1252）解码；`PDBFile` 32 字节定长补零 `name` 字段同步 `trimEnd('\u0000')`。新增纯 JVM 测试断言补零与 cp1252 解码共 4 条全部通过 |
 | `54710b035` | 修复 MOBI/AZW3 解析链三处资源与二进制解析问题：① `MobiFile` 单例换书/强制重载/`clear()`/导入异常时只丢弃旧实例引用从不调用已有的 `MobiBook.close()`，且 `readMobi` 解析抛异常时新拿到的 `ParcelFileDescriptor` 也不关——因 MOBI 懒加载章节图片需常驻打开的 PDB FileChannel，只能靠 GC finalize 延迟释放，累积泄漏 fd 导致 `Too many open files`；拆出 `mobiBookCache` 字段配合 `closeResources()` 在替换/清除/异常路径统一关闭且不触发懒加载重读；② `PDBFile` 头和记录偏移表单次 `fc.read` 短读不补齐（偏移表未读满导致偏移为 0 读错记录），`getRecordData` 返回 `ByteBuffer` position 停在末尾——抽出 `readChannelBytes` 循环读满与 `decodeRecordOffsets` 纯字节解码并 `ByteBuffer.wrap` 返回 position=0 连续有效数据；③ `MobiReader.readExth` 不校验记录 `length`（<8 时 `ByteArray(length-8)` 抛 `NegativeArraySizeException` 崩整本导入，uint 记录短长会跨条读错），加块边界与最小长度检查优雅截断保留已读有效项。新增纯 JVM 测试 3 条（旧 `MobiReader` 基线复现 `NegativeArraySizeException: -4`）全部通过 |
 | `a45cdcf15` | 修复本地 TXT 正文读取 `TextFile.getContent` 的字节流精确性问题：原 8MB 缓存机制用单次 `bis.read(byteArray)` 忽略返回的实际读取字节数（对缓冲流/SAF `content://` 云盘流一次 read 可能只返回几 KB），导致未读到的数组尾部 `0x00` 空字节混进正文；`bis.skip` 短跳返回值被忽略，`bis.available()` 估算容量不可靠；且缓存边界 `end == bufferStart` 或 `start == bufferEnd` 时既不重载也不判为跨界，落入 `copyInto` 抛 `IndexOutOfBoundsException`。移除该脆弱缓存改为每次按 `[start, end)` 精确区间读取，新增顶层纯函数 `readExactBytesAt`（skip 循环并兜底单字节推进、read 循环读满或 EOF 截断、文件提前结束只返回真实字节不填 0）。新增纯 JVM 对抗性短读短跳流测试 4 条全部通过 |
 | `9a52d9805` | 修复 `AnalyzeUrl` 与 `UrlOption` 五处输入健壮性缺陷（旧代码基线 5/5 全败复现）：① `<1,2,3>` 页码替换在 `page<=0` 时只查 `page < pages.size` 导致索引 `pages[-1]` 抛 `IndexOutOfBoundsException`，改用 `(page-1).coerceIn(0, lastIndex)` 安全夹取；② urlOption 的 `charset` 非法名经 `charset(charset)` 直接抛 `UnsupportedCharsetException` 崩 URL 构建，改为忽略大小写支持 `"escape"` 并对非法字符集 `runCatching` 回退 UTF-8；③ `UrlOption.useWebView()` 对 JSON 数值 `0`（Gson 解析为 Number）原走 `else -> true` 误开 WebView，改为按 Boolean/Number/字符串（忽略大小写 false 与 0）判断；④ `setServerID`/`setWebViewDelayTime` 裸 `toLong()` 改 `trim().toLongOrNull()` 非数字不再抛 `NumberFormatException`；⑤ `urlOption` `headers` 值为 JSON null 时原 `toString()` 把字面 `"null"` 发给服务器，改为跳过空值项。新增测试 5 条全部通过 |
@@ -135,6 +136,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `54710b035` 构建）：versionName `3.27.010111`，versionCode `28234`，
-  文件名 `legado-ng-feature-release-3.27.010111-vc28234.apk`，
-  APK SHA-256 `B908EA2AD9FD3E65EB5D19902DA7F1ADCF84EA3764002EFC39CBF5BB96ADF2E9`。
+- 2027-01-01 最新稳定包（由 `a1c44f8e6` 构建）：versionName `3.27.010111`，versionCode `28236`，
+  文件名 `legado-ng-feature-release-3.27.010111-vc28236.apk`，
+  APK SHA-256 `DD99388AE797E66A69BD9B1477AC48A2549A56ADC940BE7460801BAF8C22A5E7`。

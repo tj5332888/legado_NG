@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `b49f2a0f4` | 修复 `McpTextSanitizer.forModel`（MCP 章节正文 + AI 场景插图提示词/分镜/角色卡候选共 6+ 处调用）图片清洗两处 bug：① `<img>` 正则 `[^>]*` 被 `alt="3 > 2"` 这类引号内含 `>` 的属性值提前截断——半截标签 alt 无闭合引号提取不到返回 `[图片]`，残留 ` 2">` HTML 尾巴混进正文（基线实测输出 `前文 [图片] 2"> 后文`）；改为引号感知的 `(?:[^>"']|"[^"]*"|'[^']*')*` 标签体完整匹配普通与 data:image 图片标签。② alt 提取正则 `\balt` 在 `data-alt` 的连字符后同样成立，把 `data-alt` 值误当 alt（基线实测期望 `[图片]` 返回 `伪替代文字`）——改为 `(?:^|\s)alt` 要求属性名前为空白或串首。纯 JVM 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `fa9fa4b26` | 修复本地 TXT `TextFile` 两条目录解析 `analyze` 前置流定位短读/短跳 bug（接 R61 `getContent` 修复）：① 两处 UTF-8 BOM 检测写死单次 `bis.read(buffer, 0, 3)`——流首读短读（如只给 1 字节）时 BOM 判不出且 `bufferStart` 写死 3，往缓冲里留下两个 `0x00` 假字节并错位覆盖文件后续字节（基线实测正文有效字节数应为 42 却成 47）；抽纯函数 `prepareTextFileBomPrefix` 复用 `readExactBytesAt` 循环读满 3 字节，有 BOM 消费返回 `3L to 0`、无 BOM 回填 buffer 返回 `0L to size` 无缝拼接。② `analyze(fileStart, ...)` 长章拆分起点单次 `bis.skip(fileStart)` 忽略短跳且把 `curOffset` 直接记成目标值——改 `skipInputBytesFully` 循环跳过（skip 为 0 时单字节读兜底）并按实际跳过字节记 `curOffset`。纯 JVM 短读短跳测试 2 条新代码全过、旧基线 2/2 全败 |
 | `19ff25d39` | 修复两处通用工具逻辑 bug：① `StringUtils.dateConvert` 天数差写 `difHour / 60`（`difHour` 已是小时，又除了 60 导致昨天/今天 `difDate` 恒 0），且即使按经过小时数除 24 在上午不足 24h 时也会把昨天零点判成今天——改为用 Calendar 取今天零点与日期零点的时间戳差按天折算（四舍五入兼容夏令时），昨天纯日期字符串任意时刻都显示「昨天」（基线实测 `expected 昨天 but was 今天`）。② `UrlUtil.getSuffix` 原先 `substringAfterLast("/")` 在剥 `?`/`#` **之前**执行——把 `?next=/a/b/file.zip` 或 `#frag/audio.mp3` 查询参数/片段里的伪路径后缀误当文件后缀（影响书源 JS 下载类型推断 `JsExtensions` 与图片后缀 `BookHelp`）——调整为先剥 query/fragment 再取路径末段扩展名（基线实测返回 `zip` 而非默认 `bin`）。另核实 `chineseNumToInt` 20 个标准中文数字用例全对未动、Kotlin `String.split("|")` 为字面量重载无正则误用。纯 JVM 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `c17b2f4b3` | 修复 SAF 文件读取 `Uri.readBytes` / `DocumentFile.readBytes`（及两者 readText）把 `available()` 当文件长度分配并单次 `read`：云盘/SAF 提供方的 `available()` 可能只给 0 或很小的字节数，叠加单次短读导致读出空文件或带零填充的截断数组（基线实测 20000 字节流读出长度 0）。影响旧版备份恢复 `ImportOldData`、阅读样式/高亮包导入 `ReadStyleDialog`、TTS 配置导入及通用 `FileDoc` 读取。改为 `openInputStream(...)?.use { it.readBytes() }` 循环读到 EOF 正确处理短读并自动关流，readText 显式 UTF-8。Robolectric `ShadowContentResolver.registerInputStreamSupplier` 注入 `available()=0/32` + 每次最多 7 字节短读流验证，新代码 2/2 过、旧基线 2/2 返回空数组失败 |
@@ -161,6 +162,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `fa9fa4b26` 构建）：versionName `3.27.010118`，versionCode `28286`，
-  文件名 `legado-ng-feature-release-3.27.010118-vc28286.apk`，
-  APK SHA-256 `5ED6C2108EEF60956A512BF8978434A756CCBD7616E7B8A794CEE9A99106E880`。
+- 2027-01-01 最新稳定包（由 `b49f2a0f4` 构建）：versionName `3.27.010118`，versionCode `28288`，
+  文件名 `legado-ng-feature-release-3.27.010118-vc28288.apk`，
+  APK SHA-256 `2991185EE11BB4DF0E6CA4E55AC81E884D824D36BA2300D38CC95DCA06BB3D0A`。

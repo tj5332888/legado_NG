@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `65ccdb918` | 修复 `RealPathUtil`（SAF content URI 转真实路径工具）文档 ID 解析多处真实 bug：① `primary` 根目录 ID 无冒号时 `split(":")[1]` 抛 `IndexOutOfBoundsException`（基线实测 `Index: 1, Size: 1`），文档与 tree 分支统一走新 helper 安全返回外部存储根目录；② `split(":")[1]` 取相对路径把文件名里的后续冒号截掉（`primary:Books/a:b.epub` 只剩 `Books/a`，基线实测路径被截断），改按首 `indexOf(':')` 切分保留全部剩余字符；③ 下载文档 ID 为 Android 10+ 常见的 `raw:/storage/...` 时 `Long.valueOf` 抛 `NumberFormatException`——`raw:` 直接提取路径、非数字非 raw 安全返回 null；④ 媒体文档 ID 缺冒号或 type 非 image/video/audio 时原先把 null `contentUri` 传进 `getDataColumn` 触发 `uri!!` NPE——加格式与白名单校验直接返回 null。Robolectric 测试 3 条新代码全过、基线 2 条修复断言失败（守卫同过） |
 | `e5d4a4f76` | 修复通用防抖工具 `Debounce`（`utils/Debounce.kt`）`flush()` 后回调重复执行两次：原 `flush()` 调 `trailingEdge` 立即执行回调并置 `hasTimer=false`，却不取消已 `postDelayed` 到主线程 Handler 的 `timerExpiredRunnable`——到点后 `timerExpired` 检查 `shouldInvoke`（时间差已够 wait）再次执行尾部回调（基线用 Robolectric looper 时钟推进实测 `flush` 后计数从 1 变 2）。同时 `startTimer` 每次重排（含 maxWait 分支和重排剩余等待）直接 `postDelayed` 不移除旧任务会积压多个定时任务。修复：`startTimer` 先 `cancelTimer()`（`removeCallbacks`）保证队列里最多一个定时任务，`flush()` 执行前先 `cancelTimer()`。Robolectric 测试 2 条新代码全过、基线 2/2 全败 |
 | `b3cbfc0d7` | 修复 Cronet 大请求体上传 `LargeBodyUploadProvider`（`CronetHelper` 对 >32KB 请求体选用，上轮记录的专项）上传悬挂与重发死等：① 后台 `writeTo(writeSink)` 后只 flush 从不 close 管道 sink——读端永远收不到 Okio Pipe 的 EOF，`read` 又循环读且固定回 `onReadSucceeded(false)`，基线实测 **100KB 上传卡满 15 秒超时**；② `rewind` 同样把 `isOneShot` 写反且从不调 `onRewindSucceeded()`（基线实测可重放体抛 `IllegalStateException`、oneShot 不拒），还复用残留旧管道；③ 修复：生产者按代次隔离（generation），写完 close 管道让读端排干后拿标准 EOF（异常 cancel 管道报错），`read` 单次读并以 Okio `source.exhausted()` 判定末块传 true，EOF 正常/异常分别回调成功/失败，`rewind` 改 `!isOneShot()`、换全新管道重启并显式回调 `onRewindSucceeded`；同时兼容调用方 `CronetHelper` `provider.use` 提前 close 契约（未完成上传时 close 不动管道）。纯 JUnit 带 15s 护栏测试 4 条新代码全过、旧基线 4/4 全败 |
 | `1b30fd140` | 修复 Cronet 网络引擎上传桥 `BodyUploadProvider`（`lib/cronet/BodyUploadProvider.kt`）三处协议 bug：① `rewind` 写 `check(body.isOneShot())` 判断写反——`isOneShot=true` 是不可重放，结果可重放 POST 请求遇到重定向/鉴权重发调用 rewind 直接抛 `IllegalStateException`（基线实测），oneShot 体反而被放行重发（基线实测）——改为 `check(!body.isOneShot())` 并正常回调 `onRewindSucceeded`；② `read` 永远传 `onReadSucceeded(false)` 且 `while` 不处理 `Buffer.read` 返回 -1——缓冲区读空后从不向 Cronet 传 `isFinalChunk=true` 结束上传导致请求悬挂空转（基线实测末块标记为 `[false,false]`）；改为单次读取、EOF（`read < 0`）传 true 完成、正常读取传 `buffer.exhausted()` 仅在读空最后一块传 true。纯 JUnit 测试 3 条新代码全过、旧基线 3/3 全败 |
@@ -190,6 +191,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `e5d4a4f76` 构建）：versionName `3.27.010201`，versionCode `28344`，
-  文件名 `legado-ng-feature-release-3.27.010201-vc28344.apk`，
-  APK SHA-256 `96396C0A88FA36333CDF2B0E3612A6F6411FE7DFB073B230B8B17FBBE3E8F0D9`。
+- 2027-01-02 最新稳定包（由 `65ccdb918` 构建）：versionName `3.27.010201`，versionCode `28346`，
+  文件名 `legado-ng-feature-release-3.27.010201-vc28346.apk`，
+  APK SHA-256 `BED0AA62D4362255AB3BFA76EB4D957DEE387AB2B87C72039F4D4600A6CEA604`。

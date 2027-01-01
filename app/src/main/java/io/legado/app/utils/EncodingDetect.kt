@@ -1,9 +1,9 @@
 package io.legado.app.utils
 
-import android.text.TextUtils
 import io.legado.app.lib.icu4j.CharsetDetector
 import org.jsoup.Jsoup
 import java.io.File
+import java.nio.charset.Charset
 
 /**
  * 自动获取文件的编码
@@ -11,44 +11,43 @@ import java.io.File
 @Suppress("MemberVisibilityCanBePrivate", "unused")
 object EncodingDetect {
 
-    private val headTagRegex = "(?i)<head>[\\s\\S]*?</head>".toRegex()
-    private val headOpenBytes = "<head>".toByteArray()
-    private val headCloseBytes = "</head>".toByteArray()
+    /**
+     * 从 HTML 字符串的 meta 标签中提取声明的字符集名（兼容 <head> 带属性、<HEAD> 大写、无显式 head 片段），
+     * 清洗掉 charset= 后可能带的分号/引号/空白，并校验字符集名是否被 JVM 支持，非法声明忽略返回 null。
+     */
+    internal fun extractHtmlDeclaredCharset(html: String): String? {
+        return runCatching {
+            val doc = Jsoup.parse(html)
+            val metaTags = doc.getElementsByTag("meta")
+            for (metaTag in metaTags) {
+                var candidate = metaTag.attr("charset").trim()
+                if (candidate.isEmpty()) {
+                    val httpEquiv = metaTag.attr("http-equiv")
+                    if (httpEquiv.equals("content-type", true)) {
+                        val content = metaTag.attr("content")
+                        val idx = content.indexOf("charset=", ignoreCase = true)
+                        candidate = if (idx > -1) {
+                            content.substring(idx + "charset=".length)
+                        } else if (content.contains(';')) {
+                            content.substringAfterLast(';')
+                        } else {
+                            ""
+                        }
+                    }
+                }
+                candidate = candidate.substringBefore(';').trim()
+                    .removeSurrounding("\"").removeSurrounding("'").trim()
+                if (candidate.isNotEmpty() && runCatching { Charset.isSupported(candidate) }.getOrDefault(false)) {
+                    return candidate
+                }
+            }
+            null
+        }.getOrNull()
+    }
 
     fun getHtmlEncode(bytes: ByteArray): String {
-        try {
-            var head: String? = null
-            val startIndex = bytes.indexOf(headOpenBytes)
-            if (startIndex > -1) {
-                val endIndex = bytes.indexOf(headCloseBytes, startIndex)
-                if (endIndex > -1) {
-                    head = String(bytes.copyOfRange(startIndex, endIndex + headCloseBytes.size))
-                }
-            }
-            val doc = Jsoup.parseBodyFragment(head ?: headTagRegex.find(String(bytes))!!.value)
-            val metaTags = doc.getElementsByTag("meta")
-            var charsetStr: String
-            for (metaTag in metaTags) {
-                charsetStr = metaTag.attr("charset")
-                if (!TextUtils.isEmpty(charsetStr)) {
-                    return charsetStr
-                }
-                val httpEquiv = metaTag.attr("http-equiv")
-                if (httpEquiv.equals("content-type", true)) {
-                    val content = metaTag.attr("content")
-                    val idx = content.indexOf("charset=", ignoreCase = true)
-                    charsetStr = if (idx > -1) {
-                        content.substring(idx + "charset=".length)
-                    } else {
-                        content.substringAfter(";")
-                    }
-                    if (!TextUtils.isEmpty(charsetStr)) {
-                        return charsetStr
-                    }
-                }
-            }
-        } catch (ignored: Exception) {
-        }
+        val headGuess = extractHtmlDeclaredCharset(String(bytes, Charsets.UTF_8))
+        if (!headGuess.isNullOrBlank()) return headGuess
         return getEncode(bytes)
     }
 

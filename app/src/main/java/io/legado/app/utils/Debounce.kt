@@ -34,6 +34,8 @@ open class Debounce<T>(
     }
 
     private fun startTimer(wait: Long) {
+        // 先移除 Handler 队列里旧的同名回调，保证同一防抖器最多只有一个待触发定时任务
+        cancelTimer()
         hasTimer = true
         handler.postDelayed(timerExpiredRunnable, wait)
     }
@@ -90,6 +92,8 @@ open class Debounce<T>(
     }
 
     fun flush(): T? {
+        // flush 立即执行尾部回调前必须取消已排队的定时任务，否则到点后 timerExpired 会再触发一次造成重复执行
+        if (hasTimer) cancelTimer()
         return if (hasTimer) trailingEdge(SystemClock.uptimeMillis()) else result
     }
 

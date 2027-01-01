@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `961faaa98` | 修复全局 `IntJsonDeserializer`（`INITIAL_GSON` 注册给基本类型 `Int`）只认 JSON 数字、把字符串形式整数（如书源 API 返回的 `"order":"5"`、`"chapterNum":"12"`）当脏数据返回 null 导致字段静默置 0 的问题：对 `prim.isString` 增加 `trim().toIntOrNull()` 正常解析合法整数串，真正非数字字符串/布尔仍返回 null 走跳过兜底。新增纯 JVM 测试 2 条，相关共 6 条通过 |
 | `209453f33` | 修复书源 `cache.put` 缓存有效期失效两处问题：① `CacheManager.get` 命中 `memoryLruCache` 字符串时不检查 `deadline`，带 `saveTime` 的缓存进程内永不过期（过期登录态/token 一直返回旧值）——新增 `memoryDeadlines` 记录 TTL 并在内存命中时校验、过期后清内存回落数据库，纯 `putMemory` 入口保持无 TTL 语义并同步清理残留记录；② `saveTime * 1000` 以 Int 相乘，TTL 超过约 24.85 天（如常见 30 天 = 2,592,000 秒）溢出成负数导致刚写库即过期，改为 `saveTime.toLong() * 1000L`。新增 Robolectric 测试 3 条全部通过 |
 | `e8d261094` | 修复书源变量磁盘缓存 `RuleBigDataHelp` 并发安全问题：变量值与 `bookUrl.txt`/`origin.txt` 标记原先非原子 `writeText`（并发读会读到截断空串/半截值，且 `clearInvalid` 读到半截标记会误删正在写入的目录）改为全部走 `writeTextAtomic` 并先写标记后写值；三个 `get*Variable` 修 `if(exists()) readText()` 的 TOCTOU 竞态（压测中真实复现 `FileNotFoundException`）改 `runCatching` 读不到返回 null；`clearInvalid` 删目录传 `deleteRootDir=true` 不留空壳。顺带修 `FileUtils.appendText` 不建父目录且用默认编码（改先建父目录+UTF-8）。新增测试 3 条，相关共 8 条通过 |
 | `28816e4d1` | 修复 `FileUtils` 一批文件工具缺陷：① `listFiles(path, allowExtension: String?)` 传 null 时调 `allowExtension = null` 命中自身重载无限递归 `StackOverflowError`；② `listDirs` 排除目录与 `listFiles` 扩展名过滤用 `contentDeepToString().contains` 字符串子串匹配误伤同名子串目录/扩展名（改精确匹配并只列文件）；③ `delete` 递归循环对已删子项重复删导致恒返回 false、`deleteRootDir=false` 残留空子目录，以及 `deleteResolveEBUSY` 先 rename 失败就不删原文件；④ `getExtension` 无扩展名返回写死 `"ext"` 且误判目录/query 中的点；⑤ `SortByTime`/`SortBySize` 相等返回 1 违反比较器契约且时间升降序反了；另修 `FilePickerViewModel` 建文件夹路径 `contains` 前缀绕过。新增纯 JVM 测试 5 条，相关 8 条通过 |
@@ -121,6 +122,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010108`，versionCode `28206`，
-  文件名 `legado-ng-feature-release-3.27.010108-vc28206.apk`，
-  APK SHA-256 `BE70FB905DCCD708005AE442017366A2F1D7619B69B8711B13AD404E2E20141A`。
+- 2027-01-01 最新稳定包（由 `feature` 构建）：versionName `3.27.010108`，versionCode `28208`，
+  文件名 `legado-ng-feature-release-3.27.010108-vc28208.apk`，
+  APK SHA-256 `591EB64D6990F4E4FA98D8D028DCC7DE9EFD71E8E90DD6AECCCB964EB4F25480`。

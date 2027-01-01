@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `b4ca34a72` | 批量修复 `StringUtils` 四处缺陷（基线 4/4 复现）：① `compress` 在 `try` 内先 `out.toByteArray()` 转 Base64、`finally` 才 `gzip.close()`，GZIP 尾部 8 字节 CRC32/ISIZE 与 Deflater 末尾块未写入，产物是残缺 GZIP 流（基线独立 `GZIPInputStream` 解压抛 `EOFException`）——改 `.use{}` 关闭收尾后再编码并显式 UTF-8，`unCompress` 同样 `.use` 且空串对称返回 `""`；② `wordCountFormat` 把非线程安全 `DecimalFormat` 做单例共享且默认系统 Locale——并发压测在旧代码真实踩出 `IllegalStateException: Check failed`（`DigitList` 状态损坏），德国 locale 输出 `12,3万字`——改 `DecimalFormatSymbols(Locale.US)` 固定小数点 + `synchronized` 加锁并统一 Double 计算、`wc.toIntOrNull()` 防超大数字串抛异常；③ `chineseNumToInt`「一零二五」分支正则 `^[...]$` 单字符与 `size>1` 永假死代码补 `+`；④ `toFirstCapital("")` 空串 `substring(0,1)` 越界加空保护。新增测试 4 条（旧基线 4/4 失败）全部通过 |
 | `c8d9d6858` | 修复 `BookContent` 多页正文并发抓取三处缺陷：① 新增纯函数 `selectContentNextUrls` 先过滤 `nextContentUrl` 候选子页里的当前页自身 URL（原实现当分页栏同时含「第1页(当前页)、第2页…」时，当前第 1 页正文会被重抓并在 `contentList` 里重复拼一遍）、下一章 URL（与单链分支防越界对齐）、重复 URL 及空/`javascript:` 链接，再按过滤后 `subPageUrls` 决定 `0/1/>1` 分支；② 多页并发分支原来漏传 `jsStr = contentRule.webJs`（单链分支有传），导致配了 WebView `webJs` 的正文只有第 1 页渲染 JS、后续分页缺内容——统一传入；③ 多页分支 `res.body!!` 改空安全 `?.let` 并跳过空白结果，单子页失败不再抛 NPE 拖垮整章正文。新增纯 JVM 测试 3 条全部通过 |
 | `c85c896fc` | 移植 Jingshiro `70b9181f3` 中适用的 emoji 代理对排版修复（其 `ContentProcessor` img 遮罩策略与 NG 刻意允许的替换规则语义冲突，不移植）：① `TextChapterLayout` HTML 行逐字循环原先每次只取 `spanned[charIndex].toString()` 一个 16 位 Char，把 emoji 等增补平面字符的高低代理项拆成两个独立列分别测量绘制导致乱码方块——按 `charLen`（1 或 2）整体取词簇并同步 `charRight`（`charIndex + charLen`）、`getSpans` 区间、原生高亮范围与循环步进；② `measureTextSplit` 抽成顶层纯函数 `splitTextClusters` 并显式合并高低代理对（原先只靠低代理项宽度为 0 合并，测量结果给非零宽度时会拆裂），保留原有 0 宽组合符合并逻辑。新增纯 JVM 测试 3 条全部通过 |
 | `783ba28c9` | 修复 `FlowExtensions` 并发 map 系列（`mapAsync`/`mapAsyncIndexed`/`onEachAsync`/`onEachAsyncIndexed`，书源多 URL 请求、多页目录/正文与导出章节共用）的队首阻塞：`Semaphore.release()` 原放在下游 `.map { it.await() }.onEach` 里按输入顺序 await 成功后才释放——排在队首的慢任务会让已完成兄弟任务的 permit 迟迟不放，后续任务卡在 `acquire()` 导致并发退化为按批串行；改为每个 `async` 内部 `try/finally` 完成即释放 permit，下游仍 `await` 保序输出；`concurrency <= 1` 走顺序分支避免 0 时 `Semaphore(0)` 抛异常。另修 `BookChapterList` 下一页 URL 未去重（同一分页链接重复出现被当成多页并发抓两遍）和多页分支 `res.body!!` 在任一子页空 body 时 NPE 拖垮整份目录（改 `?.let ?: emptyList()`）。新增纯 JVM 并发测试 3 条（旧代码基线慢首任务超时失败与 Semaphore(0) 异常，新代码全过） |
@@ -129,6 +130,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `c8d9d6858` 构建）：versionName `3.27.010110`，versionCode `28222`，
-  文件名 `legado-ng-feature-release-3.27.010110-vc28222.apk`，
-  APK SHA-256 `12FF0CD4D6957FB44FBB807DCDF63DBA1E99DD04675A7A62B1BF9B28065818AD`。
+- 2027-01-01 最新稳定包（由 `b4ca34a72` 构建）：versionName `3.27.010110`，versionCode `28224`，
+  文件名 `legado-ng-feature-release-3.27.010110-vc28224.apk`，
+  APK SHA-256 `0BFE49E3DB2DCF4AB62B9F313793EF1E6A81A4AF9A607B156E96441D5B14B151`。

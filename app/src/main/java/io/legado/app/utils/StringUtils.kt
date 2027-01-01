@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -24,8 +25,9 @@ object StringUtils {
     private const val DAY_OF_YESTERDAY = 2
     private const val TIME_UNIT = 60
     private val ChnMap = chnMap
+    // DecimalFormat 非线程安全：书源搜索/详情在后台线程并发格式化字数时需加锁；固定 US 小数点避免系统语言为德语/法语时输出 "1,5万字"
     private val wordCountFormatter by lazy {
-        DecimalFormat("#.#")
+        DecimalFormat("#.#", DecimalFormatSymbols(Locale.US))
     }
 
     private val chnMap: HashMap<Char, Int>
@@ -103,6 +105,7 @@ object StringUtils {
      */
     @SuppressLint("DefaultLocale")
     fun toFirstCapital(str: String): String {
+        if (str.isEmpty()) return str
         return str.substring(0, 1).uppercase(Locale.getDefault()) + str.substring(1)
     }
 
@@ -158,7 +161,8 @@ object StringUtils {
         val cn = chNum.toCharArray()
 
         // "一零二五" 形式
-        if (cn.size > 1 && chNum.matches("^[〇零一二三四五六七八九壹贰叁肆伍陆柒捌玖]$".toRegex())) {
+        // 原正则 `^[...]$` 只匹配单个字符，与 cn.size > 1 永远矛盾导致死分支；加 + 号匹配多位逐位数字串
+        if (cn.size > 1 && chNum.matches("^[〇零一二三四五六七八九壹贰叁肆伍陆柒捌玖]+$".toRegex())) {
             for (i in cn.indices) {
                 cn[i] = (48 + ChnMap[cn[i]]!!).toChar()
             }
@@ -237,36 +241,25 @@ object StringUtils {
         return isNum.matches()
     }
 
-    fun wordCountFormat(words: Int): String {
-        var wordsS = ""
-        if (words > 0) {
-            if (words > 10000) {
-                val df = wordCountFormatter
-                wordsS = df.format(words * 1.0f / 10000f.toDouble()) + "万字"
-            } else {
-                wordsS = words.toString() + "字"
+    private fun formatWordCountNumber(words: Int): String {
+        if (words <= 0) return ""
+        if (words > 10000) {
+            return synchronized(wordCountFormatter) {
+                wordCountFormatter.format(words.toDouble() / 10000.0) + "万字"
             }
         }
-        return wordsS
+        return words.toString() + "字"
     }
+
+    fun wordCountFormat(words: Int): String = formatWordCountNumber(words)
 
     fun wordCountFormat(wc: String?): String {
         if (wc == null) return ""
-        var wordsS = ""
-        if (isNumeric(wc)) {
-            val words: Int = wc.toInt()
-            if (words > 0) {
-                if (words > 10000) {
-                    val df = wordCountFormatter
-                    wordsS = df.format(words * 1.0f / 10000f.toDouble()) + "万字"
-                } else {
-                    wordsS = words.toString() + "字"
-                }
-            }
+        return if (isNumeric(wc)) {
+            formatWordCountNumber(wc.toIntOrNull() ?: return wc)
         } else {
-            wordsS = wc
+            wc
         }
-        return wordsS
     }
 
     fun contentWordCount(content: String): Int {
@@ -331,19 +324,12 @@ object StringUtils {
                 return@runCatching str
             }
             val out = ByteArrayOutputStream()
-            var gzip: GZIPOutputStream? = null
-            return@runCatching try {
-                gzip = GZIPOutputStream(out)
-                gzip.write(str.toByteArray())
-                Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-            } finally {
-                gzip?.runCatching {
-                    close()
-                }
-                out.runCatching {
-                    close()
-                }
+            // 必须在读取 out.toByteArray() 之前关闭 GZIPOutputStream：close/finish 才会 flush Deflater 剩余数据并写入 8 字节 GZIP 尾部（CRC32 + ISIZE）。
+            // 原先在 try 里先编码 Base64、finally 才 close，产出的 Base64 是缺失尾部的残缺 GZIP 流，无法解压。
+            GZIPOutputStream(out).use { gzip ->
+                gzip.write(str.toByteArray(Charsets.UTF_8))
             }
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         }
     }
 
@@ -353,26 +339,15 @@ object StringUtils {
     @Throws(IOException::class)
     fun unCompress(str: String): Result<String> {
         return kotlin.runCatching {
-            val outputStream = ByteArrayOutputStream()
-            var inputStream: ByteArrayInputStream? = null
-            var ginZip: GZIPInputStream? = null
-            return@runCatching try {
-                val compressed = Base64.decode(str, Base64.NO_WRAP)
-                inputStream = ByteArrayInputStream(compressed)
-                ginZip = GZIPInputStream(inputStream)
-                ginZip.copyTo(outputStream)
-                outputStream.toString()
-            } finally {
-                ginZip?.runCatching {
-                    close()
-                }
-                inputStream?.runCatching {
-                    close()
-                }
-                outputStream.runCatching {
-                    close()
-                }
+            if (str.isEmpty()) {
+                return@runCatching str
             }
+            val outputStream = ByteArrayOutputStream()
+            val compressed = Base64.decode(str, Base64.NO_WRAP)
+            GZIPInputStream(ByteArrayInputStream(compressed)).use { gzip ->
+                gzip.copyTo(outputStream)
+            }
+            String(outputStream.toByteArray(), Charsets.UTF_8)
         }
     }
 

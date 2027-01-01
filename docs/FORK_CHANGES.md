@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `bb56f2411` | 修复 `OkHttpUtils` 中 `ResponseBody.text` 与 `decompressed` 两处真实 bug：① `text(encode)` 对书源/规则显式指定的 `charset` 参数直接 `Charset.forName` 无兜底——编码名带首尾空格抛 `IllegalCharsetNameException`（基线实测 `" GBK "`）、不支持的别名（如 `"uft-8"`）抛 `UnsupportedCharsetException`（基线实测）直接中断请求；改为 `safeCharset`（trim + `runCatching`）失败时依次回退 HTTP 头 charset → `getHtmlEncode` → ICU `getEncode` → UTF-8（注：meta 标签笔误 NG 原有 `extractHtmlDeclaredCharset` 已做 `isSupported` 校验，仅作回归守卫不冒功）。② `decompressed()` 仅当 `contentType.toString() == "application/zip"` 才解压——带参数的 `application/zip;...` 或 IIS/Windows 常见的 `application/x-zip-compressed` 原样返回压缩字节，规则/书源 zip 导入解出乱码（基线实测读出 `PK` 原始字节）；改为按解析后的 `type/subtype` 匹配并兼容 `x-zip-compressed`。Robolectric 测试 4 条新代码全过、基线 3 条修复断言全败（守卫两边同过） |
 | `ec5db928c` | 修复底层 `OkHttpUtils` 三处连接泄漏：① `newCallResponse(retry)` 重试循环直接把非 2xx 失败 `Response` 覆盖给下一轮循环变量，中间失败响应从不 `close()`——书源请求重试（`AnalyzeUrl`）每失败一次就泄漏一条连接与响应缓冲；改为最后一次尝试仍按契约返回给调用方，重试前的失败响应先 `response.close()` 释放连接供下次复用。② 同一循环当 `retry < 0` 时 `0..retry` 空循环导致 `response!!` NPE，`coerceAtLeast(0)` 修复。③ `Call.await()` 裸 `block.resume(response)` 在协程已取消或恢复后立即取消的竞态下静默丢弃迟到 `Response` 不关闭——改用 kotlinx-coroutines 1.10.2 原子重载 `resume(response, onCancellation = { _, resp, _ -> resp.close() })` 兜底关闭迟到响应。Robolectric 测试 3 条（含自定义 Call 在 cancel 期间同步投递迟到响应）新代码全过、旧基线 3/3 全败 |
 | `5eac4bd3a` | 修复 `WebDav.downloadInputStream` 下载错误路径泄漏 OkHttp 连接：原链式 `newCallResponse.apply { checkResult(this) }.body.byteStream()` 在服务器返回非 2xx（404/401/500 等）时 `checkResult` 抛异常中断链条，尚未交给调用方 `.use` 的 `Response` 没有任何 `close()` 兜底——底层 socket/连接句柄持续泄漏。改为先取 `response` 并 `try { checkResult; body.byteStream() } catch (e: Throwable) { response.close(); throw e }`（成功路径流所有权交调用方 use 不变）。同审计确认 upload(File/ByteArray/Uri)、downloadTo 临时文件原子替换均已有保护未动。Robolectric 自定义拦截器假 ResponseBody 测试 2 条新代码全过、旧基线错误路径未关 body 失败（成功路径两边同过） |
 | `22fd594bc` | 修复图片工具两处 bug：① `Bitmap.getMeanColor`（阅读背景图取平均色 `ReadBookConfig.bgMeanColor` 与 `ReadBackgroundColorPicker` 调用）采样坐标 `(i * width / 100f).roundToInt()` 在图片宽/高 **≤ 50px** 时 `i=99` 四舍五入恰好等于 `width`/`height` 越界值，`getPixel` 抛 `IllegalArgumentException`（基线实测 `y must be < bitmap.height()`）——坐标加 `coerceIn(0, width-1)`/`height-1` 夹紧，其余采样与均值公式不变。② `SvgUtils.getSize(filePath)` 和 `createBitmap(filePath)` 内部开的 `FileInputStream` 从不关闭（`BookHelp`/`ImageProvider` 每次检查图片都调，泄漏 fd）——新增 `withSvgFileStream` 让 `filePath` 重载用 `.use` 关自己开的流；`InputStream` 参数重载由调用方管流保持不关。另核查上轮 WebDAV 下游 `RemoteBookWebDav`/`AppWebDav` 只消费 `isDir`/`displayName` 完全兼容，HapeLee PR `#2829` 仍为 OPEN 无新提交。Robolectric 测试 2 条新代码全过、旧基线 2/2 全败 |
@@ -171,6 +172,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `ec5db928c` 构建）：versionName `3.27.010120`，versionCode `28306`，
-  文件名 `legado-ng-feature-release-3.27.010120-vc28306.apk`，
-  APK SHA-256 `9FDDAF01E9EFDE705F5C939130E4CB2A22871F68741598E240306BF31D1711AD`。
+- 2027-01-01 最新稳定包（由 `bb56f2411` 构建）：versionName `3.27.010121`，versionCode `28308`，
+  文件名 `legado-ng-feature-release-3.27.010121-vc28308.apk`，
+  APK SHA-256 `EE438DE17D499E996F259F4FC3F336EAAF8ED582A8DBCB44DBF6ABAE2B1D4700`。

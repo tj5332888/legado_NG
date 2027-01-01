@@ -60,10 +60,14 @@ public class MediaType implements Serializable {
     }
 
     public boolean equals(Object otherMediaType) {
+        if (this == otherMediaType) {
+            return true;
+        }
         if (!(otherMediaType instanceof MediaType)) {
             return false;
         }
-        return name.equals(((MediaType) otherMediaType).getName());
+        String otherName = ((MediaType) otherMediaType).getName();
+        return name == null ? otherName == null : name.equals(otherName);
     }
 
     @SuppressWarnings("NullableProblems")

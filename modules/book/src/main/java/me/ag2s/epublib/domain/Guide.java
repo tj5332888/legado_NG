@@ -63,9 +63,9 @@ public class Guide implements Serializable {
     }
 
     private void checkCoverPage() {
-        if (coverPageIndex == COVERPAGE_UNITIALIZED) {
-            initCoverPage();
-        }
+        // getReferences() 返回可变内部列表，外部直接 add/remove 或初始 coverPageIndex=-1 都会让缓存失效；
+        // Guide 引用条数极少，每次实时定位封面避免索引过期返回错误引用。
+        initCoverPage();
     }
 
 
@@ -73,7 +73,8 @@ public class Guide implements Serializable {
         int result = COVERPAGE_NOT_FOUND;
         for (int i = 0; i < references.size(); i++) {
             GuideReference guideReference = references.get(i);
-            if (guideReference.getType().equals(GuideReference.COVER)) {
+            if (guideReference != null
+                    && GuideReference.COVER.equalsIgnoreCase(guideReference.getType())) {
                 result = i;
                 break;
             }

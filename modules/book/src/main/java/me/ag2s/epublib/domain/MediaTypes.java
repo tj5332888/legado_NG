@@ -63,10 +63,12 @@ public class MediaTypes {
     };
 
     public static final Map<String, MediaType> mediaTypesByName = new LinkedHashMap<>();
+    private static final Map<String, MediaType> mediaTypesByLowerName = new LinkedHashMap<>();
 
     static {
         for (MediaType mediaType : mediaTypes) {
             mediaTypesByName.put(mediaType.getName(), mediaType);
+            mediaTypesByLowerName.put(mediaType.getName().toLowerCase(java.util.Locale.ROOT), mediaType);
         }
     }
 
@@ -86,17 +88,39 @@ public class MediaTypes {
      * @return the MediaType based on the file extension.
      */
     public static MediaType determineMediaType(String filename) {
+        if (filename == null) {
+            return null;
+        }
+        // 先剥离 fragment 与 query：如 cover.png?w=200、chapter.xhtml#sec1 应识别为 png/xhtml 而非落到 UNKNOWN
+        String clean = filename;
+        int hash = clean.indexOf('#');
+        if (hash >= 0) clean = clean.substring(0, hash);
+        int query = clean.indexOf('?');
+        if (query >= 0) clean = clean.substring(0, query);
         for (MediaType mediaType : mediaTypesByName.values()) {
+            if (mediaType == UNKNOWN) {
+                continue;
+            }
             for (String extension : mediaType.getExtensions()) {
-                if (StringUtil.endsWithIgnoreCase(filename, extension)) {
+                if (!extension.isEmpty() && StringUtil.endsWithIgnoreCase(clean, extension)) {
                     return mediaType;
                 }
             }
         }
-        return null;
+        // 保留原有未知扩展名回退 UNKNOWN 的契约（调用方 PackageDocumentWriter 会跳过 null mediaType 导致漏打包资源），
+        // 仅不再让空扩展名匹配 null/任意输入。
+        return UNKNOWN;
     }
 
     public static MediaType getMediaTypeByName(String mediaTypeName) {
-        return mediaTypesByName.get(mediaTypeName);
+        if (mediaTypeName == null) {
+            return null;
+        }
+        MediaType exact = mediaTypesByName.get(mediaTypeName);
+        if (exact != null) {
+            return exact;
+        }
+        // MIME 类型名大小写不敏感（RFC 2045），OPF manifest 可能写 IMAGE/JPEG、TEXT/CSS 等
+        return mediaTypesByLowerName.get(mediaTypeName.trim().toLowerCase(java.util.Locale.ROOT));
     }
 }

@@ -87,7 +87,7 @@ public class GuideReference extends TitledResourceReference
     public GuideReference(Resource resource, String type, String title,
                           String fragmentId) {
         super(resource, title, fragmentId);
-        this.type = StringUtil.isNotBlank(type) ? type.toLowerCase() : null;
+        this.type = StringUtil.isNotBlank(type) ? type.toLowerCase(java.util.Locale.ROOT) : null;
     }
 
     public String getType() {

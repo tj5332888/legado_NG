@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `783ba28c9` | 修复 `FlowExtensions` 并发 map 系列（`mapAsync`/`mapAsyncIndexed`/`onEachAsync`/`onEachAsyncIndexed`，书源多 URL 请求、多页目录/正文与导出章节共用）的队首阻塞：`Semaphore.release()` 原放在下游 `.map { it.await() }.onEach` 里按输入顺序 await 成功后才释放——排在队首的慢任务会让已完成兄弟任务的 permit 迟迟不放，后续任务卡在 `acquire()` 导致并发退化为按批串行；改为每个 `async` 内部 `try/finally` 完成即释放 permit，下游仍 `await` 保序输出；`concurrency <= 1` 走顺序分支避免 0 时 `Semaphore(0)` 抛异常。另修 `BookChapterList` 下一页 URL 未去重（同一分页链接重复出现被当成多页并发抓两遍）和多页分支 `res.body!!` 在任一子页空 body 时 NPE 拖垮整份目录（改 `?.let ?: emptyList()`）。新增纯 JVM 并发测试 3 条（旧代码基线慢首任务超时失败与 Semaphore(0) 异常，新代码全过） |
 | `1ed2024c2` | 修复 XPath 规则与正文 HTML 清洗缺陷：① `AnalyzeByXPath.strToJXDocument` 判断裸 `<td>`/`<tr>`/`<tbody>` 片段时用未 trim 的 `endsWith("</td>")` 且区分大小写，HTML 片段末尾带换行或为大写标签时不套 `<table>` 包裹，jsoup 解析裸 td/tr 直接丢弃标签导致 XPath `//td/...` 选空——改先 `trim()` 再 `ignoreCase = true` 判断；② `getStringList`/`getString` 单规则分支误传原始 `xPath`/`rule` 改为与 `getElements` 一致的 `rules[0]`；③ `HtmlFormatter` 注释正则 `<!--[^>]*-->` 遇注释内部含 `>`（如 `<!-- x > 0 -->`）匹配失败导致整段注释泄漏进正文段落，改为非贪婪跨行 `<!--[\s\S]*?-->`。新增测试 3 条（旧代码基线核心 2 条按预期失败）全部通过 |
 | `c0dacb143` | 修复书源批量校验 `CheckSourceService` 三处缺陷：① `isDomainReachable` 对未显式写端口的 `https://` 地址回退端口写死 80（只开 443 的源被误标「域名失效」），改为纯函数 `resolveSourceProbeEndpoint` 按协议默认 https→443、http→80 并对无效 URI 安全返回 null；② `checkBook` 空目录（或目录全是卷名占位被过滤光）直接 `toc.first()` 抛 `NoSuchElementException("List is empty.")` 落入 `else` 被误标「网站失效」，改走纯函数 `pickCheckChapters` 空目录显式抛 `TocEmptyException` 归入对应目录失效；③ `CheckSource.start` 未对所选源 URL 去重而 `CheckSourceTaskStore.begin` 去重，重复 URL 导致重复网络校验和通知进度与任务列表总数不一致，入口与服务内统一 `distinct()`。新增纯 JVM 测试 4 条全部通过 |
 | `c091b054e` | 修复书源 JS 加解密与 URL 编码工具多处缺陷（多数与 LegadoTeam 上游同源）：① `JsEncodeUtils.aesEncodeToString` 名为加密却误调 `decryptStr`（改 `encryptBase64` 与 `aesBase64DecodeToString` 闭环）；`desEncodeToString` 把二进制密文直接 `String(...)` 造成不可逆字节损坏（改 `encryptBase64`）；② `aesEncodeArgsBase64Str` 注释声明 Base64 key/iv 却按原文 UTF-8 字节当密钥且与解码方法不对称，加密与解密统一改共用带合法长度兜底的 Base64 解码（兼容旧纯文本密钥）；3DES 两个 ArgsBase64 方法 IV 未做 Base64 解码导致传 Base64 IV 长度异常，统一 `decodeBlockIv(iv, 8)` 并保留 8 字节文本 IV 兼容；③ `AsymmetricCrypto` 与 `Sign` 的 `String` 密钥重载直接把 PEM/Base64 文本 `encodeToByteArray()` 当 DER 二进制导致必抛 `InvalidKeySpecException`——新增 `KeyDecoder` 支持 PEM 折行剥离、Base64/Base64Url、hex DER、可打印密钥字节数组与原始 DER；④ `EncoderUtils.escape` 对齐 ECMAScript：256..4095 码点 `%u` 补四位零（原输出非法 `%u100`）、大写 hex、不转义 `@ * _ + - . /`，`base64` 字符串显式 UTF-8。新增测试 8 条（含独立 `javax.crypto.Cipher` 交叉验证）全部通过 |
@@ -126,6 +127,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `1ed2024c2` 构建）：versionName `3.27.010109`，versionCode `28216`，
-  文件名 `legado-ng-feature-release-3.27.010109-vc28216.apk`，
-  APK SHA-256 `4BE0164A858C5ED602271E1435AFE87735A3D8C6E468BC24611E88E131246F8B`。
+- 2027-01-01 最新稳定包（由 `783ba28c9` 构建）：versionName `3.27.010109`，versionCode `28218`，
+  文件名 `legado-ng-feature-release-3.27.010109-vc28218.apk`，
+  APK SHA-256 `BB92548C6DE96B467B8B7369A6A56D7BCC1E384D5061EF0D76F03B42C7082037`。

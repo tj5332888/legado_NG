@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `647e358ec` | 修复磁盘缓存 `ACache`（`ACacheManager.put` 容量驱逐循环，书源 exploreKinds 缓存、`SourceSharedCacheStore` 文件缓存等在用）死循环空转：原 `while (curCacheSize + valueSize > sizeLimit)` 无终止保护，当单个写入值本身大于 `sizeLimit` 时旧条目全驱逐完（`removeNext` 返回 0）后条件仍恒真，调用线程永不退出原地烧 CPU；且 `removeNext` 仅在 `file.delete()` 成功时移除 `lastUsageDates` 记录，文件已被外部删除（残留 0 大小僵尸项）或删除失败也会死磕同一条目不收敛。改为两个驱逐循环均加 `lastUsageDates.isNotEmpty()` 条件、`removeNext` 每次尝试后必移除该跟踪记录——保证每轮迭代条目数严格递减，有数学上界。LRU 顺序与容量语义不变。Robolectric 守护线程 + 3s `Future.get` 测试 2 条新代码全过（值可完整读回）、基线超限用例卡满 3s 超时失败（正常数量驱逐守卫同过） |
 | `8f34b0e31` | 修复朗读分页文本区间读取 `ReadAloudPageText.readTextRange`（`ReadAloudTextSource.kt`，经 `TextChapter.getNeedReadAloud` 供朗读引擎取分段文本）未做边界夹紧：原循环直接用 `pageIndex..min(pageEndIndex, size-1)` 调 `textAt` 且末尾直接 `builder.substring(startPos)`——负页码导致 `textAt` 越界（基线实测 `IndexOutOfBoundsException`）；字号/边距变化重排后页数减少而旧队列游标携带旧 `startPos` 超出当前拼接长度（或空区间配非零偏移）抛 `StringIndexOutOfBoundsException`（基线实测 `Range [999, 12) out of bounds for length 12`）中断朗读。改为循环起点 `pageIndex.coerceIn(0, size)` 与末尾 `substring(startPos.coerceIn(0, builder.length))`（超末尾返回空串不回串无关文本）。纯 JUnit 测试 3 条新代码全过、基线 2 条失败（正常区间守卫同过） |
 | `671ede55f` | 修复内置 Web 服务器静态资源服务 `AssetsWeb.getMimeType` 两处 bug：① 原 `path.substring(path.lastIndexOf("."))` 在路径无点号时 `substring(-1)` 抛 `StringIndexOutOfBoundsException`（基线实测），目录名含点号也会截错后缀——改为先取末段文件名再取 `substringAfterLast('.', "")`。② MIME 表只认 html/js/css/ico/jpg，把 `assets/web` 下实际存在的 7 个 `.png`、`.woff`/`.ttf` 字体、`.svg` 全回成 `text/html`（浏览器对字体/SVG MIME 校验严格会拒绝渲染），`.jpg` 用非标准 `image/jpg`；补齐标准 `image/png`、`image/jpeg`、`image/svg+xml`、`image/webp`、`image/gif` 与 `font/woff`、`font/woff2`、`font/ttf`、`font/otf`，保留 html/js/css/ico 与原默认 `text/html`（不影响 `.md` 帮助抓取）。Robolectric 测试 3 条新代码全过、基线 2 条失败（守卫同过） |
 | `c30142f5b` | 修复内置浏览器与 RSS 阅读页长按保存图片对 data URI 解析失败（`WebViewModel.webData2bitmap` 与 `ReadRssViewModel.webData2bitmap` 相同复制代码）：非 http URL 直接 `Base64.decode(data.split(",")[1])`——百分号编码的非 base64 图片 data URI（如 `data:image/svg+xml,%3Csvg%3E...`）抛 `IllegalArgumentException: bad base-64` 存图失败（基线实测），缺逗号异常串 `[1]` 抛 `ArrayIndexOutOfBoundsException`（基线实测）。统一改走已有加固的 `String.decodeDataUrl()`（封装为 `UrlUtil.decodeDataImageBytes` 支持 base64 与百分号编码两种负载，非法返回 null 不崩），http(s) 下载分支不变。Robolectric 测试 3 条新代码全过、基线 2 条修复断言全败（守卫同过） |
@@ -186,6 +187,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `8f34b0e31` 构建）：versionName `3.27.010200`，versionCode `28336`，
-  文件名 `legado-ng-feature-release-3.27.010200-vc28336.apk`，
-  APK SHA-256 `E2AE8384316E89B0964CE5C3ADFD0872781BE8A8EC85FB767AFF29CAFBD4DE25`。
+- 2027-01-02 最新稳定包（由 `647e358ec` 构建）：versionName `3.27.010200`，versionCode `28338`，
+  文件名 `legado-ng-feature-release-3.27.010200-vc28338.apk`，
+  APK SHA-256 `38A07DF826F4F539AC01F0A98E18A3A581409CA117AF726E633D0F97F2D9853B`。

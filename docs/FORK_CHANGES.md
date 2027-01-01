@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `2973ca6cc` | 修复 `CookieManager` Cookie 合并与删除两处缺陷（基线 3/3 复现）：① `mergeCookiesToMap` 用 `.reduce` 在所有参数均为 null 时抛 `UnsupportedOperationException: Empty collection can't be reduced`，改 `fold(LinkedHashMap)` 空输入安全返回空 Map、保留后者覆盖前者的合并顺序；② `removeCookie(url, key)` 删除域名下最后一个 cookie 键时，map 变空导致 `CookieStore.mapToCookie` 返回 null，`?.let` 跳过写入使旧 cookie 残留在内存会话缓存或数据库/内存持久缓存里根本没删掉（书源删 cookie/登出重登后旧凭证照发）——会话 cookie 为空时显式 `CacheManager.deleteMemory` 清内存键，持久 cookie 空 map 时显式 `CookieStore.setCookie(url, "")` 覆盖写空串。新增 Room 测试 3 条（旧基线全败）全部通过 |
 | `f020bc796` | 修复 BOM 与 HTML 编码声明识别缺陷：① `Utf8BomUtils` 的 `hasBom`/`removeUTF8BOM` 三处判断写成 `bytes.size > 3` 漏掉恰好 3 字节的纯 UTF-8 BOM 数组，改为 `>= 3`；`String` 版 BOM 剥离改 `removePrefix("\uFEFF")` 直接移除 BOM 码点；② `EncodingDetect.getHtmlEncode` 原先按精确字节 `<head>` 和无属性正则 `<head>` 查找（`<head lang=...>`、`<HEAD>` 或无 head 片段漏检），且 `content.substring(charset=后)` 把 `; x=1` 等尾随参数带进字符集名返回非法串——抽出纯函数 `extractHtmlDeclaredCharset` 用 `Jsoup.parse` 完整解析 meta 标签，提取后按 `;` 截断、去引号空白并用 `Charset.isSupported` 校验合法性，取不到或非法回退原 ICU `getEncode` 不变。新增纯 JVM 测试 3 条（旧 BOM 基线失败复现）全部通过 |
 | `22b76abde` | 修复目录刷新/换源后重定位阅读章节 `BookHelp.getDurChapter` 比例缩放公式写反：`durIndex`（旧阅读索引换算到新目录坐标系的估算位置）原写成 `oldDurChapterIndex * oldChapterListSize / newChapterSize`（乘旧总数除新总数，应为乘新总数除旧总数）——目录章数增减（如 400 章扩为 800 章）时估算位置反向偏移（200 被算成 100），导致 `min..max` ±10 搜索窗口漏掉真正移到索引 400 的原章节而回退返回旧索引 200 跳错章；另 `oldChapterListSize` 负数保护统一 `<=0` 分支，乘法改 `Long` 防超大目录 `Int` 相乘溢出。新增测试 3 条（旧代码基线复现 `expected:<400> but was:<200>`）全部通过 |
 | `a1c44f8e6` | 修复 MOBI 元数据字段残留对齐 NUL 与编码错解：Kindle 规范规定 EXTH 记录按 4 字节对齐补 `0x00` 且 `length` 包含对齐填充字节，原 `readExth` 直接 `readString(length-8)` 把补零字节一起解码进字符串，导致 `title`/`creator`/`publisher` 等字段末尾残留 1~3 个不可见 `\u0000` 写进 `Book` 数据库（书名/作者比对与搜索匹配可能异常）；且 EXTH 字符串解码写死默认 UTF-8 忽略书头声明的 `encoding=1252`（cp1252 欧美书籍重音字符如 `é` 全变 ``）。改为抽出 `stripTrailingZeroBytes` 先按字节剥尾部补零再按 `mobiHeader.encoding` 选择的字符集（65001→UTF-8、1252→windows-1252）解码；`PDBFile` 32 字节定长补零 `name` 字段同步 `trimEnd('\u0000')`。新增纯 JVM 测试断言补零与 cp1252 解码共 4 条全部通过 |
@@ -138,6 +139,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `f020bc796` 构建）：versionName `3.27.010112`，versionCode `28240`，
-  文件名 `legado-ng-feature-release-3.27.010112-vc28240.apk`，
-  APK SHA-256 `C3664E976E477C03BFE309C60DDF346A97E41631D6D4CDA854B387D8339ADBD2`。
+- 2027-01-01 最新稳定包（由 `2973ca6cc` 构建）：versionName `3.27.010112`，versionCode `28242`，
+  文件名 `legado-ng-feature-release-3.27.010112-vc28242.apk`，
+  APK SHA-256 `9398A76C0978294DD8D6DBAF5ED288E6DAB42F45ADCC89816C1887CA645794E0`。

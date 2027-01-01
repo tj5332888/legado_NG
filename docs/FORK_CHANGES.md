@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `957763d77` | 修复默认 RSS 解析 `RssParserDefault.getImageUrl` 封面缩略图漏提取：原标签正则 `<img [^>]*>` 强制 `<img` 后紧跟普通空格（遇换行/tab 属性分隔漏匹配），且 src 只认双引号 `src="..."`（标准单引号 `src='...'` 提取结果为 null，基线实测失败）；改为 `<img\\b[^>]*>` 与带 `\\b` 的单双引号 `src` 匹配，避免 `data-src` 抢匹配。另诚实记录：同轮怀疑的 `pubDate` 分支跨 `</item>` 丢文章假设经旧代码基线验证未复现（原代码 3 篇全解析出），已干净回滚 `pubDate` 部分只保留本条有效修复（该用例留作回归保护新旧同过）。外部：HapeLee 合并 PR `#2818` 已完整核查，其空章名去重守卫与书源校验有界并发在 NG 均已具备，其余 Compose/Nav 为其专有 UI 不适用 |
 | `d44265ec3` | 修复旧版书源导入 `ImportOldData.toNewUrl` 解析老格式 `url|charset=utf-8` 后缀段直接 `urlList[1].split("=")[1]`——遇到裸编码简写 `|utf-8` 或末尾多打的裸 `|` 时 `split("=")` 只有 1 个元素，抛 `IndexOutOfBoundsException: Index: 1, Size: 1`（基线反射实测栈落在 `ImportOldData.kt:337`），导致 `toNewUrls` 整批书源 URL 转换失败。改为安全解析等号两侧或裸简写、空段跳过，POST `@body` 拆段改用独立 `postList` 变量。纯 JVM 测试 2 条新代码全过、旧基线异常用例精确越界失败（常规 POST 用例两边同过） |
 | `b49f2a0f4` | 修复 `McpTextSanitizer.forModel`（MCP 章节正文 + AI 场景插图提示词/分镜/角色卡候选共 6+ 处调用）图片清洗两处 bug：① `<img>` 正则 `[^>]*` 被 `alt="3 > 2"` 这类引号内含 `>` 的属性值提前截断——半截标签 alt 无闭合引号提取不到返回 `[图片]`，残留 ` 2">` HTML 尾巴混进正文（基线实测输出 `前文 [图片] 2"> 后文`）；改为引号感知的 `(?:[^>"']|"[^"]*"|'[^']*')*` 标签体完整匹配普通与 data:image 图片标签。② alt 提取正则 `\balt` 在 `data-alt` 的连字符后同样成立，把 `data-alt` 值误当 alt（基线实测期望 `[图片]` 返回 `伪替代文字`）——改为 `(?:^|\s)alt` 要求属性名前为空白或串首。纯 JVM 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `fa9fa4b26` | 修复本地 TXT `TextFile` 两条目录解析 `analyze` 前置流定位短读/短跳 bug（接 R61 `getContent` 修复）：① 两处 UTF-8 BOM 检测写死单次 `bis.read(buffer, 0, 3)`——流首读短读（如只给 1 字节）时 BOM 判不出且 `bufferStart` 写死 3，往缓冲里留下两个 `0x00` 假字节并错位覆盖文件后续字节（基线实测正文有效字节数应为 42 却成 47）；抽纯函数 `prepareTextFileBomPrefix` 复用 `readExactBytesAt` 循环读满 3 字节，有 BOM 消费返回 `3L to 0`、无 BOM 回填 buffer 返回 `0L to size` 无缝拼接。② `analyze(fileStart, ...)` 长章拆分起点单次 `bis.skip(fileStart)` 忽略短跳且把 `curOffset` 直接记成目标值——改 `skipInputBytesFully` 循环跳过（skip 为 0 时单字节读兜底）并按实际跳过字节记 `curOffset`。纯 JVM 短读短跳测试 2 条新代码全过、旧基线 2/2 全败 |
@@ -163,6 +164,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `d44265ec3` 构建）：versionName `3.27.010119`，versionCode `28290`，
-  文件名 `legado-ng-feature-release-3.27.010119-vc28290.apk`，
-  APK SHA-256 `1307540868268D1ABB332CEC2A23815883630440E25F982D175CD0D4E122F671`。
+- 2027-01-01 最新稳定包（由 `957763d77` 构建）：versionName `3.27.010119`，versionCode `28292`，
+  文件名 `legado-ng-feature-release-3.27.010119-vc28292.apk`，
+  APK SHA-256 `1FE87D89D537461C023A8A31FA12BBFD6FAB05086EAF9A8F0DBAFF2B08202CBD`。

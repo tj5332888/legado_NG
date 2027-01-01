@@ -109,11 +109,14 @@ object BookChapterList {
                         coroutineContext = currentCoroutineContext()
                     )
                     val res = analyzeUrl.getStrResponseAwait() //控制并发访问
-                    analyzeChapterList(
-                        book, urlStr, res.url,
-                        res.body!!, tocRule, listRule, bookSource, false,
-                        isFromBookInfo = isFromBookInfo
-                    ).first
+                    // 子页 body 为空时跳过该页返回空列表，避免 res.body!! 抛 NPE 导致整份目录加载失败
+                    res.body?.let { pageBody ->
+                        analyzeChapterList(
+                            book, urlStr, res.url,
+                            pageBody, tocRule, listRule, bookSource, false,
+                            isFromBookInfo = isFromBookInfo
+                        ).first
+                    } ?: emptyList()
                 }.collect {
                     chapterList.addAll(it)
                 }
@@ -224,7 +227,7 @@ object BookChapterList {
             Debug.log(bookSource.bookSourceUrl, "┌获取目录下一页列表", log)
             analyzeRule.getStringList(nextTocRule, isUrl = true)?.let {
                 for (item in it) {
-                    if (item != redirectUrl) {
+                    if (item != redirectUrl && item !in nextUrlList) {
                         nextUrlList.add(item)
                     }
                 }

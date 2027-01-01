@@ -110,25 +110,34 @@ inline fun <T, R> Flow<T>.mapIndexed(
 inline fun <T, R> Flow<T>.mapAsync(
     concurrency: Int,
     crossinline transform: suspend (T) -> R
-): Flow<R> = if (concurrency == 1) {
+): Flow<R> = if (concurrency <= 1) {
     map { transform(it) }
 } else {
     Semaphore(concurrency).let { semaphore ->
         channelFlow {
             collect {
                 semaphore.acquire()
-                send(async { transform(it) })
+                send(async {
+                    // 每个任务完成（含异常/取消）立即释放自己的 permit：
+                    // 原先 release 放在下游按顺序 await 后的 onEach，慢任务排在队首会占着其他已完成任务的
+                    // permit 不放，后续任务无法启动，并发退化成按批串行。
+                    try {
+                        transform(it)
+                    } finally {
+                        semaphore.release()
+                    }
+                })
             }
         }.map {
             it.await()
-        }.onEach { semaphore.release() }
+        }
     }.buffer(0)
 }
 
 inline fun <T, R> Flow<T>.mapAsyncIndexed(
     concurrency: Int,
     crossinline transform: suspend (index: Int, T) -> R
-): Flow<R> = if (concurrency == 1) {
+): Flow<R> = if (concurrency <= 1) {
     mapIndexed { index, value ->
         transform(index, value)
     }
@@ -139,18 +148,24 @@ inline fun <T, R> Flow<T>.mapAsyncIndexed(
             collect {
                 semaphore.acquire()
                 val i = index++
-                send(async { transform(i, it) })
+                send(async {
+                    try {
+                        transform(i, it)
+                    } finally {
+                        semaphore.release()
+                    }
+                })
             }
         }.map {
             it.await()
-        }.onEach { semaphore.release() }
+        }
     }.buffer(0)
 }
 
 inline fun <T> Flow<T>.onEachAsync(
     concurrency: Int,
     crossinline action: suspend (T) -> Unit
-): Flow<T> = if (concurrency == 1) {
+): Flow<T> = if (concurrency <= 1) {
     onEach { action(it) }
 } else {
     Semaphore(concurrency).let { semaphore ->
@@ -158,20 +173,24 @@ inline fun <T> Flow<T>.onEachAsync(
             collect {
                 semaphore.acquire()
                 send(async {
-                    action(it)
-                    it
+                    try {
+                        action(it)
+                        it
+                    } finally {
+                        semaphore.release()
+                    }
                 })
             }
         }.map {
             it.await()
-        }.onEach { semaphore.release() }
+        }
     }.buffer(0)
 }
 
 inline fun <T> Flow<T>.onEachAsyncIndexed(
     concurrency: Int,
     crossinline action: suspend (index: Int, T) -> Unit
-): Flow<T> = if (concurrency == 1) {
+): Flow<T> = if (concurrency <= 1) {
     onEachIndexed { index, value ->
         action(index, value)
     }
@@ -183,13 +202,17 @@ inline fun <T> Flow<T>.onEachAsyncIndexed(
                 semaphore.acquire()
                 val i = index++
                 send(async {
-                    action(i, it)
-                    it
+                    try {
+                        action(i, it)
+                        it
+                    } finally {
+                        semaphore.release()
+                    }
                 })
             }
         }.map {
             it.await()
-        }.onEach { semaphore.release() }
+        }
     }.buffer(0)
 }
 

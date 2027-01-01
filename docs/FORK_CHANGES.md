@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `ca2f742e4` | 修复 epublib `Resources` 双索引表不一致：`Resources` 同时维护 `resources`（按 href）和 `resourcesById`（按 id），原 `remove(href)` 只删 href 表不删 id 表（`EpubWriter` 移除重复 NCX 资源时真实调用）——删后 `getById`/`containsId` 仍能命中已删资源，再添加同 id 新资源会被 `fixResourceId` 误判占用改名成 `item_1`；`add` 用新资源覆盖同 href 旧资源时旧 id 映射也永久残留在 `resourcesById` 成为幽灵条目。修复为 `remove` 同步删除指向被删对象的 id 映射（`resourcesById.get(id) == removed` 身份校验），`add` 在 `fixResourceId` 前先移除将被替换的同 href 旧资源的 id 映射。新增纯 JVM 测试 2 条（新代码 2/2 过，旧基线 2/2 全败） |
 | `5e329ed58` | 修复压缩包导入/书源解压两处底层 bug：① `LibArchiveUtils.newStringFromBytes` 非 UTF-8 文件名解码直接 `CharsetDetector.detectAll().first().name`——基线实测单字节 `0xFF` 等文件名会让 `detectAll()` 返回**空数组**，`first()` 抛 `NoSuchElementException: Array is empty` 中断整个压缩包浏览/解压（另有 ICU 编码名不被 Java `Charset.forName` 支持的隐患）；改为 `decodeEntryNameBytes` 按候选顺序安全尝试解码并回退 UTF-8。② `ArchiveUtils.deCompress` 默认缓存子目录只按**压缩包文件名 MD5** 建目录且从不清旧文件——不同来源同名 `books.zip`（或同名压缩包内容更新）共用目录，上次残留的本次没有的文件留在目录里污染书源 `unArchiveFile` 列目录结果，同名包并发解压还会互写覆盖；改为按目标目录 canonicalPath 加锁并在解压前 `prepareCleanExtractionDir` 清空目录内旧文件（保持原目录相对路径规则不变以兼容书源路径拼接）。纯 JVM 测试 3 条新代码全过、旧基线 2 条失败 |
 | `3402703d2` | 修复 epublib XML 编码识别链（`Resource.getReader` → `XmlStreamReader` → `BOMInputStream`）多处底层 bug：① `BOMInputStream` 原先仅 `SDK_INT >= N` 才用 `List.sort` 排 BOM 长度序（`minSdk 21` 下 Android 5/6 完全不排序）——`XmlStreamReader.BOMS` 中 `UTF_16LE(FF FE)` 排在 `UTF_32LE(FF FE 00 00)` 之前，UTF-32LE 文件被误判成 UTF-16LE 导致 OPF/NCX/章节乱码；且 `Arrays.asList` 原地排序会篡改调用方静态数组。改为复制 `ArrayList` + 全 API 可用的 `Collections.sort` 按长度降序（去掉 `android.os.Build` 依赖纯 JVM 可测）；② `getBOM` 把 EOF(-1) 计入 `fbLength` 产生伪槽位、`matches` 注释掉长度校验直接用数组默认 `0` 对比（2 字节 `FF FE` 短流可被默认 `00 00` 误匹配为 4 字节 UTF-32LE）——改为 EOF 不计入 `fbLength` 并前置 `bom.length() > fbLength` 拦截，`!include` 按有效 `fbLength` 跳过；③ `read(b, off, 0)` 补 `len==0 → 0` 契约与边界检查（旧代码 EOF 处返回 -1 违反契约）；④ `XmlStreamReader` 的 `CHARSET_PATTERN` 加 `CASE_INSENSITIVE` 修复 HTTP `Content-Type` 中 `Charset=UTF-8` 大小写参数漏识别。纯 JVM 测试 3 条新代码全过、旧基线 3/3 全败 |
 | `97825ffec` | 修复 UMD 解压工具 `UmdUtils.decompress` 死循环与 native 资源泄漏：原 `while (!inflater.finished()) { int count = inflater.inflate(buff); baos.write(buff, 0, count); }` 在压缩数据截断/损坏或空输入时 `inflate` 恒返回 0/-1 而 `finished()` 永为 false——没有任何退出条件导致 **100% CPU 永久死循环**且 Java 中断无法打断 native 忙循环（基线实测旧代码测试 JVM 非守护死循环线程持续空转 5 分 30 秒无法退出，强杀进程后 Gradle 才报失败）；且 `inflater.end()` 不在 `finally` 中，`DataFormatException` 时 native zlib 句柄泄漏。改为 count>0 才写缓冲，否则 `needsDictionary` 抛 `DataFormatException`、其余未结束情况抛 `EOFException` 明确退出，`inflater.end()` 放 `finally` 必执行，空数组直接返回空结果；同文件 `readFile` 单字节循环改 8KB 块缓冲读。新增纯 JVM 超时测试 3 条（daemon 线程防挂 CI）全部通过（新代码 35 秒全绿） |
@@ -148,6 +149,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `5e329ed58` 构建）：versionName `3.27.010115`，versionCode `28260`，
-  文件名 `legado-ng-feature-release-3.27.010115-vc28260.apk`，
-  APK SHA-256 `24F48E5915D4E21C6500A6243E8EA4B0F4C998A5C955BA1A16D7D7CE44B17DCB`。
+- 2027-01-01 最新稳定包（由 `ca2f742e4` 构建）：versionName `3.27.010115`，versionCode `28262`，
+  文件名 `legado-ng-feature-release-3.27.010115-vc28262.apk`，
+  APK SHA-256 `7BD06D7B6C028F8AC15B8AB176E70B0D9ABCC70A9B0DE8E509996BDBBD1F8484`。

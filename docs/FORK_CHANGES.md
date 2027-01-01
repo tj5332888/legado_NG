@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `a10207731` | 参考 LegadoTeam 未合并 PR #1633（MCP 长书源截断与大字段读取失败）移植适用的超大脚本防 CursorWindow 超限保护：核查确认 NG 的 MCP `book_source_get` 经 `BookSourceController.getSource` 全量 JSON 输出无截断问题，但 `BookSourceDao` 的 `getBookSource`/`getBookSources`/`getMainJs` 裸 `select *` 读取超 2MB `mainJs`/`jsLib` 行在 Android 真机上会触发 CursorWindow 超限（整行静默丢失被误判源不存在，或抛 SQLiteBlobTooBigException/SQLiteException）。新增 `BookSourceLargeFieldSafe.kt` 零迁移保护：普通源仍走 `getBookSourceDirect` 快路径；返回 null/异常时先 `has(key)` 确认存在再走 `readBookSourceChunked`（SQL 投影将 `mainJs`/`jsLib` 置 NULL 交 Room `@RawQuery` 映射元数据与 rule 字段，再按列名白名单用 `substr(cast(col as blob), ?, ?)` 每次 512KB 字节块读取拼齐字节后按 UTF-8 解码，保留 null 与空串区分，跨块中文/emoji 不乱码）；`getBookSources` 分批 100 个 key 查询并对缺失 key 逐个分块兜底。新增 Room 真库测试 3 条全部通过 |
 | `68916cd72` | 修复下载文件名解析与 JS `toURL` 查询参数解码：① `UrlUtil.getFileNameFromResponseHeader` 原来把 `filename=` 与 `filename*=` 塞进无序 `HashSet` 再 `firstOrNull()`（同时下发 ASCII 回退名和 UTF-8 中文名时随机拿错名），且 `split(';')` 会把引号内带分号的文件名切断、`filename*` 用 `split("''")[1]` + `URLDecoder` 遇畸形值抛越界或把 `+` 误转空格——改为引号/转义感知参数切分、按 RFC 5987 稳定优先 `filename*=charset'lang'...`（支持空/非空语言标签）回退 `filename=`，专用 `decodePercentBytes` 保留字面 `+` 并容错非法 `%`；统一剥离 `../` 路径分量防目录穿越；`Location` 改 `URL(url, redirectUrl)` 支持相对跳转且不再对整段 URL `URLDecoder` 破坏签名 `+`/`%2F`，HEAD 连接 `finally` `disconnect`；路径末段中文文件名补 UTF-8 百分号解码；② `JsURL.searchParams` 补键名 URL 解码、无 `=` 裸参数映射 `""`（URLSearchParams 语义）且单参数非法 `%` 转义回退原文不再让整个 `java.toURL` 抛 `IllegalArgumentException` 崩脚本。新增测试 4 条全部通过 |
 | `b4ca34a72` | 批量修复 `StringUtils` 四处缺陷（基线 4/4 复现）：① `compress` 在 `try` 内先 `out.toByteArray()` 转 Base64、`finally` 才 `gzip.close()`，GZIP 尾部 8 字节 CRC32/ISIZE 与 Deflater 末尾块未写入，产物是残缺 GZIP 流（基线独立 `GZIPInputStream` 解压抛 `EOFException`）——改 `.use{}` 关闭收尾后再编码并显式 UTF-8，`unCompress` 同样 `.use` 且空串对称返回 `""`；② `wordCountFormat` 把非线程安全 `DecimalFormat` 做单例共享且默认系统 Locale——并发压测在旧代码真实踩出 `IllegalStateException: Check failed`（`DigitList` 状态损坏），德国 locale 输出 `12,3万字`——改 `DecimalFormatSymbols(Locale.US)` 固定小数点 + `synchronized` 加锁并统一 Double 计算、`wc.toIntOrNull()` 防超大数字串抛异常；③ `chineseNumToInt`「一零二五」分支正则 `^[...]$` 单字符与 `size>1` 永假死代码补 `+`；④ `toFirstCapital("")` 空串 `substring(0,1)` 越界加空保护。新增测试 4 条（旧基线 4/4 失败）全部通过 |
 | `c8d9d6858` | 修复 `BookContent` 多页正文并发抓取三处缺陷：① 新增纯函数 `selectContentNextUrls` 先过滤 `nextContentUrl` 候选子页里的当前页自身 URL（原实现当分页栏同时含「第1页(当前页)、第2页…」时，当前第 1 页正文会被重抓并在 `contentList` 里重复拼一遍）、下一章 URL（与单链分支防越界对齐）、重复 URL 及空/`javascript:` 链接，再按过滤后 `subPageUrls` 决定 `0/1/>1` 分支；② 多页并发分支原来漏传 `jsStr = contentRule.webJs`（单链分支有传），导致配了 WebView `webJs` 的正文只有第 1 页渲染 JS、后续分页缺内容——统一传入；③ 多页分支 `res.body!!` 改空安全 `?.let` 并跳过空白结果，单子页失败不再抛 NPE 拖垮整章正文。新增纯 JVM 测试 3 条全部通过 |
@@ -131,6 +132,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `68916cd72` 构建）：versionName `3.27.010110`，versionCode `28226`，
-  文件名 `legado-ng-feature-release-3.27.010110-vc28226.apk`，
-  APK SHA-256 `3DE20615D26AFA5DB71B617834FEFBA53BA71B4740384E29A6744DA6D1AA77BF`。
+- 2027-01-01 最新稳定包（由 `a10207731` 构建）：versionName `3.27.010110`，versionCode `28228`，
+  文件名 `legado-ng-feature-release-3.27.010110-vc28228.apk`，
+  APK SHA-256 `A8D108B4DE7C405870E57D215C19951E3E5A60E7B0079C94B6A672BA637EB51F`。

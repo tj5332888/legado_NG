@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `f40d06b85` | 修复 epublib 四个域模型类小问题集合：① `MediaTypes.determineMediaType` 剥离 `?query`/`#fragment` 再判后缀（`cover.png?w=200` 原误判为 `UNKNOWN`，基线实测），且不再让 `UNKNOWN` 的空后缀 `""` 匹配 `null` 输入（保留未知非空扩展名回退 `UNKNOWN` 契约防止 `PackageDocumentWriter` 跳过漏打包）；② `getMediaTypeByName` 增加 trim + `Locale.ROOT` 小写兜底索引（OPF `media-type="IMAGE/JPEG"` 原查不到，MIME 按 RFC 2045 大小写不敏感）；③ `Guide` 封面查找原 `coverPageIndex` 初值误写 `-1` 跳过初始化且 `getReferences()` 外部直接增删后缓存过期，改为每次实时定位并防 null type、大小写不敏感（基线实测外部 add 封面返回 null）；④ `GuideReference` 的 `type.toLowerCase()` 改 `Locale.ROOT`（土耳其语 `INDEX`→`ındex` 基线实测）及 `MediaType.equals` 判 `name==null` 防空指针。纯 JUnit 4 条新代码全过、基线 4 条全败 |
 | `dce5342de` | 修复 epublib `Resource.getReader` 编码误判与空值 NPE：原把 `inputEncoding` 直接作为 `XmlStreamReader` 第二参数 `httpContentType` 传入——该方法只从 `; charset=` 参数提编码，而 `ResourcesLoader` 设的是 `"GBK"`/`"gb2312"` 裸编码名（无 XML prolog 时回退 UTF-8），导致非 UTF-8 中文正文读出乱码（基线实测 `中文正文测试`→`�������Ĳ���`）。现裸编码名自动包装为 `application/xml; charset="..."`（已含完整 Content-Type 的原样透传）。另修 `getSize()`/`getReader()` 在 `data==null` 时 NPE（改按 0 字节处理）、`href==null` 时 `hashCode()`/`equals()` NPE（未设 href 回退实例身份保证 HashSet 不崩且契约一致）。纯 JUnit 测试 4 条新代码全过、基线 3 条失败 |
 | `8343c3a89` | 修复 epublib `Resources.add` 与 `TableOfContents` 边界 bug：① 重复 `add` 同一 `Resource` 实例时未先清它在 `resourcesById` 里的旧映射，导致 `fixResourceId` 把自身 id 当冲突改名（基线实测 `ch1`→`item_1`），外部 `setId` 后再 add 也会残留旧 id 幽灵映射；现先移除该对象全部旧 id 映射再分配。② `TableOfContents.addSection(path, separator)` 用 `String.split(separator)` 把分隔符当正则——`"."`/`"|"` 切出空数组静默丢目录项，首尾分隔符生成 `""` 空标题根节点；改为 `Pattern.quote` 字面量切分并过滤空段。③ `int[]` 下标负值由裸 `IOOBE` 改为返回 null。另核实 `calculateDepth` 树高计算精确无误不动。纯 JUnit 测试 4 条新代码全过、基线 4 条全失败 |
 | `b8d94ead5` | 修复 epublib `EpubWriter`（`ExportBookService` 导出 EPUB 实际写入器）两处严重问题：① `EpubWriter(BookProcessor)` 带参构造没初始化 `epubWriterProcessor`（仅无参构造 new），调 `setCallback`/`write` 立即 NPE（基线实测 `this.epubWriterProcessor is null`）；② `writeResource` catch 所有异常只 `Log.e` 后吞掉——资源流读取失败时照常写出 OPF manifest/spine 引用缺失或半截资源的损坏 EPUB 并当成功返回，且异常时 `InputStream` 从不关闭。改为 `try-with-resources` 必关流 + 显式 `closeEntry()` + 抛 `IOException` 中止导出；`write` 异常路径 `finally` 兜底关闭 `ZipOutputStream`（成功关闭契约不变）；`createXmlSerializer` 为 null 显式抛 IOException。Robolectric 测试 3 条新代码全过、基线 2 条失败 |
@@ -197,6 +198,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `dce5342de` 构建）：versionName `3.27.010203`，versionCode `28358`，
-  文件名 `legado-ng-feature-release-3.27.010203-vc28358.apk`，
-  APK SHA-256 `C4A9BF3B56AEA55C3193CCB912FB1F7885212D7CE36DAB3FA0C1F913AE687E9A`。
+- 2027-01-02 最新稳定包（由 `f40d06b85` 构建）：versionName `3.27.010203`，versionCode `28360`，
+  文件名 `legado-ng-feature-release-3.27.010203-vc28360.apk`，
+  APK SHA-256 `38382BA42A4712CA5D9674E8BCCF53796FCF0F3800B536D52FA72BF5415E4744`。

@@ -603,9 +603,11 @@ object BookHelp {
         val oldChapterNum = getChapterNum(oldDurChapterName)
         val oldName = getPureChapterName(oldDurChapterName)
         val newChapterSize = newChapterList.size
+        // 坐标系缩放应为 旧索引 * 新目录总数 / 旧目录总数（原写反成 * 旧 / 新，章节总数增减时估算位置反向偏移）；
+        // 用 Long 相乘避免超大目录下 Int 相乘溢出，oldChapterListSize<=0 统一按未提供旧总数处理
         val durIndex =
-            if (oldChapterListSize == 0) oldDurChapterIndex
-            else oldDurChapterIndex * oldChapterListSize / newChapterSize
+            if (oldChapterListSize <= 0) oldDurChapterIndex
+            else (oldDurChapterIndex.toLong() * newChapterSize / oldChapterListSize).toInt()
         val min = max(0, min(oldDurChapterIndex, durIndex) - 10)
         val max = min(newChapterSize - 1, max(oldDurChapterIndex, durIndex) + 10)
         var nameSim = 0.0

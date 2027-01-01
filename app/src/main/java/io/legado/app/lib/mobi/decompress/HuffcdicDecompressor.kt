@@ -69,7 +69,11 @@ class HuffcdicDecompressor(
 
     }
 
-    override fun decompress(data: ByteArray): ByteArray {
+    override fun decompress(data: ByteArray): ByteArray = decompress(data, 0)
+
+    private fun decompress(data: ByteArray, depth: Int): ByteArray {
+        // 限制字典嵌套解压深度，防止损坏 CDIC 字典循环引用导致 StackOverflowError
+        if (depth > 32) return byteArrayOf()
         val bos = ByteArrayOutputStream()
 
         val buffer = ByteBuffer.wrap(data)
@@ -87,16 +91,19 @@ class HuffcdicDecompressor(
             }
 
             val code = (x shr bitcount) and ((1L shl 32) - 1)
-            val t1 = table1[(code shr 24).toInt()]
+            val t1 = table1[(code shr 24).toInt() and 0xFF]
             var codelen = t1 and 0x1f
             var maxcode = (((t1.toLong() shr 8) + 1) shl ((32L - codelen).toInt())) - 1
 
             if (t1 and 0x80 == 0) {
-                while (code < mincodeTable[codelen]) {
+                // 限制码长上界 32：原 while 无上界，畸形码长会冲过 32 访问 mincodeTable[33] 抛越界；
+                // 若 codelen 停在 0 会导致 bitcount/bitsleft 不前进原地死循环写爆内存。
+                while (codelen <= 32 && code < mincodeTable[codelen]) {
                     codelen++
                 }
-                maxcode = maxcodeTable[codelen]
             }
+            if (codelen !in 1..32) break
+            maxcode = if (t1 and 0x80 == 0) maxcodeTable[codelen] else maxcode
 
             bitcount -= codelen
             bitsleft -= codelen
@@ -106,9 +113,13 @@ class HuffcdicDecompressor(
             }
 
             val index = (maxcode - code) shr ((32 - codelen))
+            if (index < 0 || index >= dictionary.size.toLong()) {
+                // 畸形码算出越界字典索引时安全停止解压，不抛 IndexOutOfBoundsException
+                break
+            }
             val entry = dictionary[index.toInt()]
             if (!entry.decompressed) {
-                entry.data = decompress(entry.data)
+                entry.data = decompress(entry.data, depth + 1)
                 entry.decompressed = true
             }
 

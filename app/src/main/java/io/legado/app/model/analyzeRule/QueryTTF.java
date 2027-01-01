@@ -597,7 +597,7 @@ public class QueryTTF {
 
     private void readNameTable(byte[] buffer) {
         var dataTable = directorys.get("name");
-        assert dataTable != null;
+        if (dataTable == null) return; // 部分精简字体省略 name 表，字体名非字形映射必需
         var reader = new BufferReader(buffer, dataTable.offset);
         name.format = reader.ReadUInt16();
         name.count = reader.ReadUInt16();
@@ -616,7 +616,7 @@ public class QueryTTF {
 
     private void readHeadTable(byte[] buffer) {
         var dataTable = directorys.get("head");
-        assert dataTable != null;
+        if (dataTable == null) throw new IllegalArgumentException("TTF 缺少 head 表");
         var reader = new BufferReader(buffer, dataTable.offset);
         head.majorVersion = reader.ReadUInt16();
         head.minorVersion = reader.ReadUInt16();
@@ -647,7 +647,10 @@ public class QueryTTF {
 
     private void readLocaTable(byte[] buffer) {
         var dataTable = directorys.get("loca");
-        assert dataTable != null;
+        if (dataTable == null) {
+            loca = new int[0]; // CFF/OTF 等无 glyf/loca 的字体不抛 NPE
+            return;
+        }
         var reader = new BufferReader(buffer, dataTable.offset);
         if (head.indexToLocFormat == 0) {
             loca = reader.ReadUInt16Array(dataTable.length / 2);
@@ -658,9 +661,26 @@ public class QueryTTF {
         }
     }
 
+    private int cmapPriority(CmapRecord record) {
+        for (int i = 0; i < pps.length; i++) {
+            if (pps[i][0] == record.platformID && pps[i][1] == record.encodingID) return i;
+        }
+        // Windows Symbol (3,0) 不是标准 Unicode 映射，排在最后避免覆盖正常 Unicode 子表
+        if (record.platformID == 3 && record.encodingID == 0) return pps.length + 1;
+        return pps.length;
+    }
+
+    private void putCmapEntry(int unicode, int glyphId) {
+        // 只接受合法码点与真实存在的非零字形索引；高优先级子表先写入，低优先级子表不覆盖已有映射
+        if (unicode < 0 || unicode > 0x10FFFF || glyphId <= 0) return;
+        if (!unicodeToGlyphId.containsKey(unicode)) {
+            unicodeToGlyphId.put(unicode, glyphId);
+        }
+    }
+
     private void readCmapTable(byte[] buffer) {
         var dataTable = directorys.get("cmap");
-        assert dataTable != null;
+        if (dataTable == null) return;
         var reader = new BufferReader(buffer, dataTable.offset);
         Cmap.version = reader.ReadUInt16();
         Cmap.numTables = reader.ReadUInt16();
@@ -672,87 +692,116 @@ public class QueryTTF {
             Cmap.records.add(record);
         }
 
-        for (var formatTable : Cmap.records) {
+        // 按 pps 优先级排序（ArrayList.sort 稳定排序保持同优先级原始顺序），而不是按文件记录顺序互相覆盖
+        var orderedRecords = new java.util.ArrayList<>(Cmap.records);
+        orderedRecords.sort(java.util.Comparator.comparingInt(this::cmapPriority));
+
+        for (var formatTable : orderedRecords) {
             int fmtOffset = formatTable.offset;
+            if (fmtOffset < 0 || dataTable.offset + fmtOffset + 4 > buffer.length) continue;
             if (Cmap.tables.containsKey(fmtOffset)) continue;
-            reader.position(dataTable.offset + fmtOffset);
-
-            CmapFormat f = new CmapFormat();
-            f.format = reader.ReadUInt16();
-            f.length = reader.ReadUInt16();
-            f.language = reader.ReadUInt16();
-            switch (f.format) {
-                case 0: {
-                    f.glyphIdArray = reader.ReadUInt8Array(f.length - 6);
-                    // 记录 unicode->glyphId 映射表
-                    int unicodeInclusive = 0;
-                    int unicodeExclusive = f.glyphIdArray.length;
-                    for (; unicodeInclusive < unicodeExclusive; unicodeInclusive++) {
-                        if (f.glyphIdArray[unicodeInclusive] == 0) continue; // 排除轮廓索引为0的Unicode
-                        unicodeToGlyphId.put(unicodeInclusive, f.glyphIdArray[unicodeInclusive]);
-                    }
-                    break;
+            try {
+                reader.position(dataTable.offset + fmtOffset);
+                CmapFormat f = new CmapFormat();
+                f.format = reader.ReadUInt16();
+                if (f.format == 12 || f.format == 8 || f.format == 13) {
+                    f.length = reader.ReadUInt32();
+                    reader.ReadUInt32(); // uint32 language
+                } else {
+                    f.length = reader.ReadUInt16();
+                    f.language = reader.ReadUInt16();
                 }
-                case 4: {
-                    f.segCountX2 = reader.ReadUInt16();
-                    int segCount = f.segCountX2 / 2;
-                    f.searchRange = reader.ReadUInt16();
-                    f.entrySelector = reader.ReadUInt16();
-                    f.rangeShift = reader.ReadUInt16();
-                    f.endCode = reader.ReadUInt16Array(segCount);
-                    f.reservedPad = reader.ReadUInt16();
-                    f.startCode = reader.ReadUInt16Array(segCount);
-                    f.idDelta = reader.ReadInt16Array(segCount);
-                    f.idRangeOffsets = reader.ReadUInt16Array(segCount);
-                    // 一个包含字形索引的数组，其长度是任意的，取决于映射的复杂性和字体中的字符数量。
-                    int glyphIdArrayLength = (f.length - 16 - (segCount * 8)) / 2;
-                    f.glyphIdArray = reader.ReadUInt16Array(glyphIdArrayLength);
-
-                    // 记录 unicode->glyphId 映射表
-                    for (int segmentIndex = 0; segmentIndex < segCount; segmentIndex++) {
-                        int unicodeInclusive = f.startCode[segmentIndex];
-                        int unicodeExclusive = f.endCode[segmentIndex];
-                        int idDelta = f.idDelta[segmentIndex];
-                        int idRangeOffset = f.idRangeOffsets[segmentIndex];
-                        for (int unicode = unicodeInclusive; unicode <= unicodeExclusive; unicode++) {
-                            int glyphId = 0;
-                            if (idRangeOffset == 0) {
-                                glyphId = (unicode + idDelta) & 0xFFFF;
-                            } else {
-                                int gIndex = (idRangeOffset / 2) + unicode - unicodeInclusive + segmentIndex - segCount;
-                                if (gIndex < glyphIdArrayLength) glyphId = f.glyphIdArray[gIndex] + idDelta;
-                            }
-                            if (glyphId == 0) continue; // 排除轮廓索引为0的Unicode
-                            unicodeToGlyphId.put(unicode, glyphId);
+                switch (f.format) {
+                    case 0: {
+                        if (f.length < 6) break;
+                        int count = Math.min(256, f.length - 6);
+                        f.glyphIdArray = reader.ReadUInt8Array(count);
+                        for (int unicode = 0; unicode < count; unicode++) {
+                            putCmapEntry(unicode, f.glyphIdArray[unicode]);
                         }
+                        break;
                     }
-                    break;
-                }
-                case 6: {
-                    f.firstCode = reader.ReadUInt16();
-                    f.entryCount = reader.ReadUInt16();
-                    // 范围内字符代码的字形索引值数组。
-                    f.glyphIdArray = reader.ReadUInt16Array(f.entryCount);
+                    case 4: {
+                        f.segCountX2 = reader.ReadUInt16();
+                        int segCount = f.segCountX2 / 2;
+                        f.searchRange = reader.ReadUInt16();
+                        f.entrySelector = reader.ReadUInt16();
+                        f.rangeShift = reader.ReadUInt16();
+                        f.endCode = reader.ReadUInt16Array(segCount);
+                        f.reservedPad = reader.ReadUInt16();
+                        f.startCode = reader.ReadUInt16Array(segCount);
+                        f.idDelta = reader.ReadInt16Array(segCount);
+                        f.idRangeOffsets = reader.ReadUInt16Array(segCount);
+                        int declaredGlyphIdLength = (f.length - 16 - (segCount * 8)) / 2;
+                        int remainGlyphIdLength = Math.max(0, (buffer.length - reader.position()) / 2);
+                        int glyphIdArrayLength = Math.max(0, Math.min(declaredGlyphIdLength, remainGlyphIdLength));
+                        f.glyphIdArray = reader.ReadUInt16Array(glyphIdArrayLength);
 
-                    // 记录 unicode->glyphId 映射表
-                    int unicodeIndex = f.firstCode;
-                    int unicodeCount = f.entryCount;
-                    for (int gIndex = 0; gIndex < unicodeCount; gIndex++) {
-                        unicodeToGlyphId.put(unicodeIndex, f.glyphIdArray[gIndex]);
-                        unicodeIndex++;
+                        for (int segmentIndex = 0; segmentIndex < segCount; segmentIndex++) {
+                            int unicodeInclusive = f.startCode[segmentIndex];
+                            int unicodeExclusive = f.endCode[segmentIndex];
+                            if (unicodeExclusive < unicodeInclusive) continue;
+                            int idDelta = f.idDelta[segmentIndex];
+                            int idRangeOffset = f.idRangeOffsets[segmentIndex];
+                            for (int unicode = unicodeInclusive; unicode <= unicodeExclusive; unicode++) {
+                                int glyphId = 0;
+                                if (idRangeOffset == 0) {
+                                    glyphId = (unicode + idDelta) & 0xFFFF;
+                                } else {
+                                    int gIndex = (idRangeOffset / 2) + unicode - unicodeInclusive + segmentIndex - segCount;
+                                    if (gIndex >= 0 && gIndex < glyphIdArrayLength) {
+                                        int rawId = f.glyphIdArray[gIndex];
+                                        // TrueType 规范：glyphIdArray 中为 0 表示缺字，结果必须保持 0；否则 (id + delta) mod 65536
+                                        glyphId = rawId == 0 ? 0 : (rawId + idDelta) & 0xFFFF;
+                                    }
+                                }
+                                putCmapEntry(unicode, glyphId);
+                            }
+                        }
+                        break;
                     }
-                    break;
+                    case 6: {
+                        f.firstCode = reader.ReadUInt16();
+                        f.entryCount = reader.ReadUInt16();
+                        f.glyphIdArray = reader.ReadUInt16Array(f.entryCount);
+                        for (int gIndex = 0; gIndex < f.entryCount; gIndex++) {
+                            putCmapEntry(f.firstCode + gIndex, f.glyphIdArray[gIndex]);
+                        }
+                        break;
+                    }
+                    case 12: {
+                        // Format 12: uint32 numGroups，随后每组 12 字节 (startCharCode, endCharCode, startGlyphID 各 uint32)
+                        long numGroupsLong = reader.ReadUInt32() & 0xFFFFFFFFL;
+                        long maxGroupsByBytes = Math.max(0, (buffer.length - reader.position()) / 12);
+                        long numGroups = Math.min(Math.min(numGroupsLong, 1_000_000L), maxGroupsByBytes);
+                        for (long g = 0; g < numGroups; g++) {
+                            long startChar = reader.ReadUInt32() & 0xFFFFFFFFL;
+                            long endChar = reader.ReadUInt32() & 0xFFFFFFFFL;
+                            long startGlyph = reader.ReadUInt32() & 0xFFFFFFFFL;
+                            if (endChar < startChar || endChar - startChar >= 2_000_000L) continue;
+                            for (long code = startChar; code <= endChar; code++) {
+                                if (code > 0x10FFFFL) break;
+                                long glyphId = startGlyph + (code - startChar);
+                                if (glyphId > 0 && glyphId <= Integer.MAX_VALUE) {
+                                    putCmapEntry((int) code, (int) glyphId);
+                                }
+                            }
+                        }
+                        break;
+                    }
+                    default:
+                        break;
                 }
-                default:
-                    break;
+                Cmap.tables.put(fmtOffset, f);
+            } catch (RuntimeException e) {
+                // 单个编码子表损坏或截断时跳过该子表，不影响其余有效子表
             }
-            Cmap.tables.put(fmtOffset, f);
         }
     }
 
     private void readMaxpTable(byte[] buffer) {
         var dataTable = directorys.get("maxp");
-        assert dataTable != null;
+        if (dataTable == null) return;
         var reader = new BufferReader(buffer, dataTable.offset);
         maxp.version = reader.ReadUInt32();
         maxp.numGlyphs = reader.ReadUInt16();
@@ -778,12 +827,13 @@ public class QueryTTF {
 
     private void readGlyfTable(byte[] buffer) {
         var dataTable = directorys.get("glyf");
-        assert dataTable != null;
         int glyfCount = maxp.numGlyphs;
         glyfArray = new GlyfLayout[glyfCount];  // 创建字形容器
+        if (dataTable == null || loca == null || loca.length == 0) return;
 
         var reader = new BufferReader(buffer, 0);
-        for (int index = 0; index < glyfCount; index++) {
+        for (int index = 0; index < glyfCount && index + 1 < loca.length; index++) {
+            try {
             if (loca[index] == loca[index + 1]) continue;   // 当前loca与下一个loca相同，表示这个字形不存在
             int offset = dataTable.offset + loca[index];
             // 读GlyphHeaders
@@ -812,7 +862,8 @@ public class QueryTTF {
                     var glyphSimpleFlag = reader.ReadUInt8();
                     glyph.glyphSimple.flags[n] = glyphSimpleFlag;
                     if ((glyphSimpleFlag & 0x08) == 0x08) {
-                        for (int m = reader.ReadUInt8(); m > 0; --m) {
+                        int repeat = reader.ReadUInt8();
+                        for (int m = 0; m < repeat && n + 1 < flagLength; ++m) {
                             glyph.glyphSimple.flags[++n] = glyphSimpleFlag;
                         }
                     }
@@ -901,6 +952,10 @@ public class QueryTTF {
                 }
             }
             glyfArray[index] = glyph;
+            } catch (RuntimeException e) {
+                // 单个字形数据损坏或截断只跳过该字形，不影响整份字体的其它字形解析
+                glyfArray[index] = null;
+            }
         }
     }
 
@@ -911,10 +966,15 @@ public class QueryTTF {
      * @return 轮廓数据
      */
     public String getGlyfById(int glyfId) {
+        if (glyfArray == null || glyfId < 0 || glyfId >= glyfArray.length) return null;
         var glyph = glyfArray[glyfId];
         if (glyph == null) return null;    // 过滤不存在的字体轮廓
         String glyphString;
-        if (glyph.numberOfContours >= 0) {
+        if (glyph.numberOfContours == 0) {
+            // 0 轮廓字形（如空格/部分空白符）在 readGlyfTable 中未分配 glyphSimple，原先访问 glyphSimple.flags 必抛 NPE
+            return null;
+        }
+        if (glyph.numberOfContours > 0 && glyph.glyphSimple != null) {
             // 简单字形
             int dataCount = glyph.glyphSimple.flags.length;
             String[] coordinateArray = new String[dataCount];
@@ -922,7 +982,7 @@ public class QueryTTF {
                 coordinateArray[i] = glyph.glyphSimple.xCoordinates[i] + "," + glyph.glyphSimple.yCoordinates[i];
             }
             glyphString = String.join("|", coordinateArray);
-        } else {
+        } else if (glyph.numberOfContours < 0 && glyph.glyphComponent != null) {
             // 复合字形
             LinkedList<String> glyphIdList = new LinkedList<>();
             for (var g : glyph.glyphComponent) {
@@ -937,6 +997,8 @@ public class QueryTTF {
                         "yScale:" + g.yScale + "}");
             }
             glyphString = "[" + String.join(",", glyphIdList) + "]";
+        } else {
+            return null;
         }
         return glyphString;
     }
@@ -981,10 +1043,11 @@ public class QueryTTF {
         for (var item : unicodeToGlyphId.entrySet()) {
             int key = item.getKey();
             int val = item.getValue();
-            if (val >= glyfArrayLength) continue;
+            // glyphId=0 是 .notdef 缺字轮廓，不能放入轮廓反查表污染所有缺字匹配
+            if (val <= 0 || val >= glyfArrayLength) continue;
             String glyfString = getGlyfById(val);
+            if (glyfString == null) continue;   // null 不能用作hashmap的key，也不放入 unicodeToGlyph
             unicodeToGlyph.put(key, glyfString);
-            if (glyfString == null) continue;   // null 不能用作hashmap的key
             glyphToUnicode.put(glyfString, key);
         }
 //        Log.i("QueryTTF", "字体处理完成");

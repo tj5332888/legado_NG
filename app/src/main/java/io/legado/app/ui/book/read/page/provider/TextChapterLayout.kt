@@ -886,27 +886,33 @@ class TextChapterLayout(
             val columns = mutableListOf<BaseColumn>()
             var charIndex = lineStart
             while (charIndex < lineEnd) {
-                val char = spanned[charIndex].toString()
+                // 代理对（如 emoji 等增补平面字符）作为一个整体字符簇处理，避免拆成两个非法半字符分别测量与绘制
+                val charLen = if (
+                    spanned[charIndex].isHighSurrogate() &&
+                    charIndex + 1 < lineEnd &&
+                    spanned[charIndex + 1].isLowSurrogate()
+                ) 2 else 1
+                val char = spanned.subSequence(charIndex, charIndex + charLen).toString()
                 lineText.append(char)
                 if (char == "\n") {
                     textLine.isParagraphEnd = true
                     durY += lineHeight * paragraphSpacing / 10f //段距
-                    charIndex++
+                    charIndex += charLen
                     continue
                 }
                 val charX = staticLayout.getPrimaryHorizontal(charIndex)
                 val textSize = extractTextSize(spanned, charIndex, textPaint.textSize)
                 val textColor = extractTextColor(spanned, charIndex)
                 val linkUrl = extractLinkUrl(spanned, charIndex)
-                val charRight = if (charIndex + 1 < lineEnd) {
-                    staticLayout.getPrimaryHorizontal(charIndex + 1)
+                val charRight = if (charIndex + charLen < lineEnd) {
+                    staticLayout.getPrimaryHorizontal(charIndex + charLen)
                 } else {
                     tempPaint.textSize = textSize
                     val charWidth = tempPaint.measureText(char)
                     charX + charWidth
                 }
                 var needAddText = true
-                spanned.getSpans(charIndex, charIndex + 1, ImageSpan::class.java).firstOrNull()?.let { span -> //处理图片
+                spanned.getSpans(charIndex, charIndex + charLen, ImageSpan::class.java).firstOrNull()?.let { span -> //处理图片
                     val source = span.source ?: return@let
                     val urlMatcher = paramPattern.matcher(source)
                     if (urlMatcher.find()) {
@@ -976,7 +982,7 @@ class TextChapterLayout(
                                     iStyle,
                                     imgSize,
                                     click,
-                                    NativeHighlightPositionMap.Range(canonicalStart + charIndex, canonicalStart + charIndex + 1),
+                                    NativeHighlightPositionMap.Range(canonicalStart + charIndex, canonicalStart + charIndex + charLen),
                                 )
                             }
                         }
@@ -989,12 +995,12 @@ class TextChapterLayout(
                             imageStyle,
                             imgSize,
                             null,
-                            NativeHighlightPositionMap.Range(canonicalStart + charIndex, canonicalStart + charIndex + 1),
+                            NativeHighlightPositionMap.Range(canonicalStart + charIndex, canonicalStart + charIndex + charLen),
                         )
                     }
                     needAddText = false
                 }
-                spanned.getSpans(charIndex, charIndex + 1, ReplacementSpan::class.java).firstOrNull()?.let { _ -> //自定义标签
+                spanned.getSpans(charIndex, charIndex + charLen, ReplacementSpan::class.java).firstOrNull()?.let { _ -> //自定义标签
                     if (char == HR_PLACE_CHAR) {
                         columns.add(
                             TextHtmlColumn(
@@ -1021,7 +1027,7 @@ class TextChapterLayout(
                         )
                     )
                 }
-                charIndex++
+                charIndex += charLen
                 if (charIndex == lineEnd && lineIndex == staticLayout.lineCount - 1) {
                     textLine.isParagraphEnd = true
                     durY += lineHeight * paragraphSpacing / 10f //段距
@@ -1797,31 +1803,40 @@ class TextChapterLayout(
         text: String,
         widthsArray: FloatArray,
         start: Int = 0
-    ): Pair<ArrayList<String>, ArrayList<Float>> {
-        val length = text.length
-        var clusterCount = 0
-        for (i in start..<start + length) {
-            if (widthsArray[i] > 0) clusterCount++
-        }
-        val widths = ArrayList<Float>(clusterCount)
-        val stringList = ArrayList<String>(clusterCount)
-        var i = 0
-        while (i < length) {
-            val clusterBaseIndex = i++
-            widths.add(widthsArray[start + clusterBaseIndex])
-            while (i < length && widthsArray[start + i] == 0f && !isZeroWidthChar(text[i])) {
-                i++
-            }
-            stringList.add(text.substring(clusterBaseIndex, i))
-        }
-        return stringList to widths
-    }
+    ): Pair<ArrayList<String>, ArrayList<Float>> = splitTextClusters(text, widthsArray, start)
 
-    private fun isZeroWidthChar(char: Char): Boolean {
-        val code = char.code
-        return code == 8203 || code == 8204 || code == 8205 || code == 8288
-    }
+}
 
+internal fun splitTextClusters(
+    text: String,
+    widthsArray: FloatArray,
+    start: Int = 0
+): Pair<ArrayList<String>, ArrayList<Float>> {
+    val length = text.length
+    val widths = ArrayList<Float>(length)
+    val stringList = ArrayList<String>(length)
+    var i = 0
+    while (i < length) {
+        val clusterBaseIndex = i++
+        var clusterWidth = widthsArray[start + clusterBaseIndex]
+        // 高代理项后紧跟低代理项时合并为同一字符簇，宽度和步进都按整对计算
+        if (text[clusterBaseIndex].isHighSurrogate() && i < length && text[i].isLowSurrogate()) {
+            clusterWidth += widthsArray[start + i]
+            i++
+        }
+        // 保留原有的后续 0 宽度组合符（非零宽空格类格式符）并入当前词簇逻辑
+        while (i < length && widthsArray[start + i] == 0f && !isZeroWidthChar(text[i])) {
+            i++
+        }
+        widths.add(clusterWidth)
+        stringList.add(text.substring(clusterBaseIndex, i))
+    }
+    return stringList to widths
+}
+
+private fun isZeroWidthChar(char: Char): Boolean {
+    val code = char.code
+    return code == 8203 || code == 8204 || code == 8205 || code == 8288
 }
 
 internal fun shouldCommitPendingTextPage(lineCount: Int): Boolean {

@@ -30,24 +30,40 @@ class ContentProcessor private constructor(
 
     companion object {
         private const val LOG_TEXT_LIMIT = 80
-        private val processors = hashMapOf<String, WeakReference<ContentProcessor>>()
+        private val processors = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, WeakReference<ContentProcessor>>()
         private val isAndroid8 = Build.VERSION.SDK_INT in 26..27
 
         fun get(book: Book) = get(book.name, book.origin)
 
         fun get(bookName: String, bookOrigin: String): ContentProcessor {
-            val processorWr = processors[bookName + bookOrigin]
-            var processor: ContentProcessor? = processorWr?.get()
-            if (processor == null) {
-                processor = ContentProcessor(bookName, bookOrigin)
-                processors[bookName + bookOrigin] = WeakReference(processor)
+            // 用 Pair 作 key 替代裸字符串拼接 bookName+bookOrigin（避免 ("ab","c") 与 ("a","bc") 拼成同一键串用实例），
+            // 并用 ConcurrentHashMap CAS 循环保证原子共享：构造（含读库初始化快照）放在锁外执行
+            val key = bookName to bookOrigin
+            while (true) {
+                val currentRef = processors[key]
+                val alive = currentRef?.get()
+                if (alive != null) return alive
+                val newRef = WeakReference(ContentProcessor(bookName, bookOrigin))
+                val done = if (currentRef == null) {
+                    processors.putIfAbsent(key, newRef) == null
+                } else {
+                    processors.replace(key, currentRef, newRef)
+                }
+                if (done) return newRef.get() ?: ContentProcessor(bookName, bookOrigin)
             }
-            return processor
         }
 
         fun upReplaceRules() {
-            processors.forEach {
-                it.value.get()?.upReplaceRules()
+            // ConcurrentHashMap 迭代器弱一致，后台并发 get 新增条目不会抛 ConcurrentModificationException
+            val iter = processors.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                val processor = entry.value.get()
+                if (processor == null) {
+                    processors.remove(entry.key, entry.value)
+                } else {
+                    processor.upReplaceRules()
+                }
             }
         }
 

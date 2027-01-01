@@ -682,7 +682,8 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
 
             try {
                 var curCacheCount = cacheCount.get()
-                while (curCacheCount + 1 > countLimit) {
+                // 有界循环：当无可驱逐的跟踪条目（或单次写入值本身大于 sizeLimit）时必须退出，不能死循环空转
+                while (curCacheCount + 1 > countLimit && lastUsageDates.isNotEmpty()) {
                     val freedSize = removeNext()
                     cacheSize.addAndGet(-freedSize)
 
@@ -692,7 +693,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
 
                 val valueSize = calculateSize(file)
                 var curCacheSize = cacheSize.get()
-                while (curCacheSize + valueSize > sizeLimit) {
+                while (curCacheSize + valueSize > sizeLimit && lastUsageDates.isNotEmpty()) {
                     val freedSize = removeNext()
                     curCacheSize = cacheSize.addAndGet(-freedSize)
                 }
@@ -770,9 +771,9 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
                 var fileSize: Long = 0
                 if (mostLongUsedFile != null) {
                     fileSize = calculateSize(mostLongUsedFile)
-                    if (mostLongUsedFile.delete()) {
-                        lastUsageDates.remove(mostLongUsedFile)
-                    }
+                    // 每次驱逐尝试后必移除跟踪记录（文件已消失、删除失败或锁定都不重复死磕同一项导致循环不收敛）
+                    mostLongUsedFile.delete()
+                    lastUsageDates.remove(mostLongUsedFile)
                 }
                 return fileSize
             } catch (e: Exception) {

@@ -33,49 +33,36 @@ object RealPathUtil {
         if (isKitKat && DocumentsContract.isDocumentUri(context, uri)) { // ExternalStorageProvider
             if (isExternalStorageDocument(uri)) {
                 val docId = DocumentsContract.getDocumentId(uri)
-                val split = docId.split(":")
-                val type = split[0]
-                if ("primary".equals(type, ignoreCase = true)) {
-                    return Environment.getExternalStorageDirectory().toString() + "/" + split[1]
-                }
+                externalStoragePathFromDocId(docId)?.let { return it }
             } else if (isDownloadsDocument(uri)) {
                 val id = DocumentsContract.getDocumentId(uri)
+                // Android 10+ 下载文档常见 raw: 直接路径 ID，原样取出；纯数字 ID 才走 ContentUris 拼接查 _data
+                if (id.startsWith("raw:")) return id.substringAfter("raw:")
+                val numericId = id.toLongOrNull() ?: return null
                 val contentUri = ContentUris.withAppendedId(
                     Uri.parse("content://downloads/public_downloads"),
-                    java.lang.Long.valueOf(id)
+                    numericId
                 )
-                //return getDataColumn(context, uri, null, null);
                 return getDataColumn(context, contentUri, null, null)
             } else if (isMediaDocument(uri)) {
                 val docId = DocumentsContract.getDocumentId(uri)
-                val split = docId.split(":").toTypedArray()
-                val type = split[0]
-                var contentUri: Uri? = null
-                when (type) {
-                    "image" -> {
-                        contentUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                    }
-
-                    "video" -> {
-                        contentUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                    }
-
-                    "audio" -> {
-                        contentUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                    }
-                }
+                val colon = docId.indexOf(':')
+                if (colon <= 0 || colon == docId.lastIndex) return null
+                val type = docId.substring(0, colon)
+                val contentUri: Uri? = when (type) {
+                    "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    else -> null
+                } ?: return null
                 val selection = "_id=?"
-                val selectionArgs = arrayOf(split[1])
+                val selectionArgs = arrayOf(docId.substring(colon + 1))
                 return getDataColumn(context, contentUri, selection, selectionArgs)
             }
         } else if (DocumentsContractCompat.isTreeUri(uri)) {
             if (isExternalStorageDocument(uri)) {
                 val docId = DocumentsContract.getTreeDocumentId(uri)
-                val split = docId.split(":")
-                val type = split[0]
-                if ("primary".equals(type, ignoreCase = true)) {
-                    return Environment.getExternalStorageDirectory().toString() + "/" + split[1]
-                }
+                externalStoragePathFromDocId(docId)?.let { return it }
             }
         } else if ("content".equals(uri.scheme, ignoreCase = true)) { // Return the remote address
             return if (isGooglePhotosUri(uri)) uri.lastPathSegment
@@ -91,15 +78,21 @@ object RealPathUtil {
             return null
         }
         val docId = DocumentsContract.getTreeDocumentId(uri)
-        val split = docId.split(":")
-        if (split.size < 2) {
-            return null
-        }
-        val type = split[0]
-        if ("primary".equals(type, ignoreCase = true)) {
-            return Environment.getExternalStorageDirectory().toString() + "/" + split[1]
-        }
-        return null
+        return externalStoragePathFromDocId(docId)
+    }
+
+    /**
+     * 从 externalstorage 文档 ID（形如 primary:dir/sub 或根目录 primary）解析真实路径：
+     * - 无冒号或冒号后为空只返回外部存储根目录，不抛 split[1] 越界；
+     * - 用 indexOf(':') 取首冒号后的完整相对路径，保留文件名中后续的冒号不被截断。
+     */
+    private fun externalStoragePathFromDocId(docId: String): String? {
+        val colon = docId.indexOf(':')
+        val type = if (colon >= 0) docId.substring(0, colon) else docId
+        if (!"primary".equals(type, ignoreCase = true)) return null
+        val relative = if (colon >= 0) docId.substring(colon + 1) else ""
+        val root = Environment.getExternalStorageDirectory().toString()
+        return if (relative.isEmpty()) root else "$root/$relative"
     }
 
     /**

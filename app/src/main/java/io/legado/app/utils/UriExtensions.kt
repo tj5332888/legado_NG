@@ -128,11 +128,10 @@ fun Fragment.readUri(uri: Uri?, success: (fileDoc: FileDoc, inputStream: InputSt
 @Throws(Exception::class)
 fun Uri.readBytes(context: Context): ByteArray {
     return if (this.isContentScheme()) {
-        context.contentResolver.openInputStream(this)?.use {
-            val len: Int = it.available()
-            val buffer = ByteArray(len)
-            it.read(buffer)
-            buffer
+        // available() 只表示无阻塞可立即读的字节数（云盘/SAF 提供方可能只给 0 或很小值），不能当文件总长度；
+        // 单次 it.read(buffer) 也不保证读满。用 stdlib readBytes() 循环读到 EOF 并正确处理短读。
+        context.contentResolver.openInputStream(this)?.use { input ->
+            input.readBytes()
         } ?: throw NoStackTraceException("打开文件失败\n${this}")
     } else {
         val path = RealPathUtil.getPath(context, this)
@@ -147,7 +146,7 @@ fun Uri.readBytes(context: Context): ByteArray {
 @Throws(Exception::class)
 fun Uri.readText(context: Context): String {
     readBytes(context).let {
-        return String(it)
+        return String(it, Charsets.UTF_8)
     }
 }
 

@@ -390,17 +390,15 @@ fun DocumentFile.writeBytes(context: Context, data: ByteArray) {
 
 @Throws(Exception::class)
 fun DocumentFile.readText(context: Context): String {
-    return String(readBytes(context))
+    return String(readBytes(context), Charsets.UTF_8)
 }
 
 @Throws(Exception::class)
 fun DocumentFile.readBytes(context: Context): ByteArray {
-    return context.contentResolver.openInputStream(uri)?.let {
-        val len: Int = it.available()
-        val buffer = ByteArray(len)
-        it.read(buffer)
-        it.close()
-        return buffer
+    // 与 Uri.readBytes 一致：不能用 available() 预分配单次 read（云盘 SAF 短读/截断/空数组），
+    // 用 use + stdlib readBytes() 循环读满 EOF 并自动关闭流。
+    return context.contentResolver.openInputStream(uri)?.use { input ->
+        input.readBytes()
     } ?: throw NoStackTraceException("打开文件失败\n${uri}")
 }
 

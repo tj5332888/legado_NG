@@ -17,6 +17,7 @@ import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.Utf8BomUtils
 import java.io.FileNotFoundException
+import java.io.InputStream
 import java.nio.charset.Charset
 import java.util.regex.Matcher
 import java.util.regex.Pattern
@@ -29,7 +30,6 @@ class TextFile(private var book: Book) {
     companion object {
         private val padRegex = "^[\\n\\s]+".toRegex()
         const val spaceChars = "🫅🈳🏻"
-        private const val txtBufferSize = 8 * 1024 * 1024
         private var textFile: TextFile? = null
 
         @Synchronized
@@ -72,9 +72,6 @@ class TextFile(private var book: Book) {
 
     private var charset: Charset = book.fileCharset()
 
-    private var txtBuffer: ByteArray? = null
-    private var bufferStart = -1L
-    private var bufferEnd = -1L
 
     //选中更好的目录规则判断阈值
     private val overRuleCount = 2
@@ -116,40 +113,15 @@ class TextFile(private var book: Book) {
     }
 
     fun getContent(chapter: BookChapter): String {
-        val start = chapter.start!!
-        val end = chapter.end!!
-        if (txtBuffer == null || start > bufferEnd || end < bufferStart) {
-            LocalBook.getBookInputStream(book).use { bis ->
-                bufferStart = txtBufferSize * (start / txtBufferSize)
-                txtBuffer = ByteArray(min(txtBufferSize, bis.available() - bufferStart.toInt()))
-                bufferEnd = bufferStart + txtBuffer!!.size
-                bis.skip(bufferStart)
-                bis.read(txtBuffer)
-            }
+        val start = (chapter.start ?: 0L).coerceAtLeast(0L)
+        val end = (chapter.end ?: start).coerceAtLeast(start)
+        val count = (end - start).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        // 每次从流起始精确定位并读满 [start, end) 区间：原 8MB 缓存实现依赖单次 read/skip/available()，
+        // 对缓冲流或 SAF/云盘流一次 read 未读满会留下大量 0 字节空洞，且边界相等时 copyInto 越界崩溃。
+        val bytes = LocalBook.getBookInputStream(book).use { input ->
+            readExactBytesAt(input, start, count)
         }
-
-        val count = (end - start).toInt()
-        val buffer = ByteArray(count)
-
-        @Suppress("ConvertTwoComparisonsToRangeCheck")
-        if (start < bufferEnd && end > bufferEnd || start < bufferStart && end > bufferStart) {
-            /** 章节内容在缓冲区交界处 */
-            LocalBook.getBookInputStream(book).use { bis ->
-                bis.skip(start)
-                bis.read(buffer)
-            }
-        } else {
-            /** 章节内容在缓冲区内 */
-            txtBuffer!!.copyInto(
-                buffer,
-                0,
-                (start - bufferStart).toInt(),
-                (end - bufferStart).toInt()
-            )
-        }
-
-        return String(buffer, charset)
-            //.substringAfter(chapter.title) //之前裁切没有间隙，所以正文保留了标题，需要在这儿去掉
+        return String(bytes, charset)
             .replace(padRegex, "　　")
     }
 
@@ -621,4 +593,33 @@ class TextFile(private var book: Book) {
         }
     }
 
+}
+
+/**
+ * 从 InputStream 起始位置精确定位跳过 [start] 字节并读取最多 [count] 字节。
+ * - skip 可能短跳或返回 0，循环推进直到位置足够或 EOF；
+ * - read 可能短读，循环直到读满 count 或 EOF，绝不返回填充了空字节（0x00）的假数据；
+ * - 文件在 [start, start+count) 中途结束时只返回实际读到的字节。
+ */
+internal fun readExactBytesAt(input: InputStream, start: Long, count: Int): ByteArray {
+    if (count <= 0 || start < 0L) return ByteArray(0)
+    var skippedTotal = 0L
+    while (skippedTotal < start) {
+        val skipped = input.skip(start - skippedTotal)
+        if (skipped > 0L) {
+            skippedTotal += skipped
+        } else {
+            val one = input.read()
+            if (one < 0) return ByteArray(0) // 流在到达 start 之前已结束
+            skippedTotal++
+        }
+    }
+    val buffer = ByteArray(count)
+    var offset = 0
+    while (offset < count) {
+        val read = input.read(buffer, offset, count - offset)
+        if (read <= 0) break
+        offset += read
+    }
+    return if (offset == count) buffer else buffer.copyOf(offset)
 }

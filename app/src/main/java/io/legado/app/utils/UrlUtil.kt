@@ -128,6 +128,15 @@ object UrlUtil {
         }
     }
 
+    /**
+     * 解码下载文件名（guessFileName 常返回带百分号编码的路径尾段）：
+     * 使用 URLEncodeUtil.decode 保留路径字面 '+' 且容忍裸 '%'，避免 URLDecoder 在非法 '%' 上抛
+     * IllegalArgumentException 使下载回调崩溃，或把文件名中的 '+' 变成空格。
+     */
+    @JvmStatic
+    fun decodeDownloadFileName(fileName: String): String =
+        me.ag2s.epublib.util.URLEncodeUtil.decode(fileName)
+
     private val fileSuffixRegex = Regex("^[a-z\\d]+$", RegexOption.IGNORE_CASE)
 
     /* 获取合法的文件后缀 */

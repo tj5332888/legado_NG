@@ -275,7 +275,7 @@ class WebViewActivity : VMBaseActivity<ActivityWebViewBinding, WebViewModel>() {
         }
         currentWebView.setDownloadListener { url, _, contentDisposition, _, _ ->
             var fileName = URLUtil.guessFileName(url, contentDisposition, null)
-            fileName = URLDecoder.decode(fileName, "UTF-8")
+            fileName = io.legado.app.utils.UrlUtil.decodeDownloadFileName(fileName)
             currentWebView.longSnackbar(fileName, getString(R.string.action_download)) {
                 Download.start(this, url, fileName)
             }

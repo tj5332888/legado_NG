@@ -116,6 +116,10 @@ class PackageDocumentMetadataReader extends PackageDocumentBase {
         for (int i = 0; i < metaTags.getLength(); i++) {
             Element metaElement = (Element) metaTags.item(i);
             String name = metaElement.getAttribute(OPFAttributes.name);
+            // EPUB3 的 <meta property="...">值</meta> 没有 name 属性，跳过空 name 避免往 map 里塞空键互相覆盖
+            if (StringUtil.isBlank(name)) {
+                continue;
+            }
             String value = metaElement.getAttribute(OPFAttributes.content);
             result.put(name, value);
         }

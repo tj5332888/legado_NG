@@ -48,6 +48,10 @@ class DOMUtil {
                                                     String namespace, String tagName) {
         NodeList elements = parentElement
                 .getElementsByTagNameNS(namespace, tagName);
+        // 与本类 getElementsByTagNameNS/getFirstElementByTagNameNS 保持一致：命名空间查询为空时回退标签名
+        if (elements.getLength() == 0) {
+            elements = parentElement.getElementsByTagName(tagName);
+        }
         //ArrayList 初始化时指定长度提高性能
         List<String> result = new ArrayList<>(elements.getLength());
         for (int i = 0; i < elements.getLength(); i++) {
@@ -166,8 +170,11 @@ class DOMUtil {
         NodeList childNodes = parentElement.getChildNodes();
         for (int i = 0; i < childNodes.getLength(); i++) {
             Node node = childNodes.item(i);
+            // CDATASection 继承自 Text 但 nodeType 是 CDATA_SECTION_NODE(4) 而非 TEXT_NODE(1)，
+            // 原判断漏掉 CDATA 导致 <ncx:text><![CDATA[标题]]></ncx:text>、<dc:description><![CDATA[...]]></dc:description>
+            // 解析成空串或丢失其中一段文本。
             if ((node == null) ||
-                    (node.getNodeType() != Node.TEXT_NODE)) {
+                    (node.getNodeType() != Node.TEXT_NODE && node.getNodeType() != Node.CDATA_SECTION_NODE)) {
                 continue;
             }
             result.append(((Text) node).getData());

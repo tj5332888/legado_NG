@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `d27aeaada` | 修复书源事件回调 `SourceCallBack.callBackBtn` 在回调 JS 抛异常时不执行默认兜底动作：用户点击「复制播放链接」（`noCall = sendToClip(url)`）、「清除缓存」（`noCall = viewModel.clearCache`）等按钮会先跑书源 `callBackJs`，只有 JS 返回非 true 才走默认兜底；原代码异常分支只写日志，一旦 `callBackJs` 有运行时/语法错误或扩展对象构造失败，默认动作也一起丢失，按钮点了毫无反应。改为统一求 `handled`（构造扩展对象与 JS 执行纳入 `runCatching`，异常记日志并回退 false，协程 `CancellationException` 继续上抛），`!handled` 统一回 Main 执行 `noCall`。真实 Rhino JS + Robolectric 测试 3 条新代码全过、旧基线 JS 抛错用例失败（true/false 两用例同过） |
 | `3c4ede866` | 修复 `CookieStore.cookieToMap` 丢弃空值 Cookie（`CookieManagerInterface` 基础解析，`CookieStore.replaceCookie` 合并更新与 `BookSourceCookieStore` 共同委托它）：原写法 `split(equalsRegex, 2).dropLastWhile { it.isEmpty() }` 先删掉空值段再判 `size <= 1` 跳过，叠加 `value.isNotBlank()` 过滤——RFC 6265 合法的 `foo=`（服务端清空/重置某 cookie 值）完全被忽略，导致 `replaceCookie` 合并时旧值 `foo=old` 残留无法清空、`getCookie` 漏掉空值 cookie。改为按首个 `indexOf('=')` 切分（仅要求 key 非空，保留空值与值内后续 `=` 如 Base64 填充）。纯 JUnit 测试 2 条新代码全过、旧基线 2/2 全败（空值键直接缺失） |
 | `024dc1047` | 修复 `withTimeoutAsync` 内部 block 抛异常被吞导致调用协程永久挂起（该函数被 `RecyclerAdapter` DiffUtil 计算 500ms 超时兜底通过 `withTimeoutOrNullAsync` 调用）：原实现用 `Coroutine.async(context = cout.context)` 跑 block，而自定义 `Coroutine.executeInternal` 的 `catch (Throwable)` 在未设 onError 时只打印日志吞掉异常，`cout.resume(result)` 不再执行，协程永久挂在 `suspendCancellableCoroutine` 上（基线实测 `block` 抛 `IllegalStateException` 后未抛出而是卡满 3 秒外层护栏）。重写为 `SupervisorJob(callerContext[Job])` 结构化子协程：block 异常经 `invokeOnCompletion` 原样回传；超时同时主动取消正在执行的 block 协程与计时器；外层取消经 `invokeOnCancellation` 级联取消 block；`withTimeoutOrNullAsync` 只吞自定义超时异常不吞其他取消。纯 JUnit 测试 4 条新代码全过、基线 1 条卡死护栏失败（另 3 条两边同过如实记录） |
 | `bb56f2411` | 修复 `OkHttpUtils` 中 `ResponseBody.text` 与 `decompressed` 两处真实 bug：① `text(encode)` 对书源/规则显式指定的 `charset` 参数直接 `Charset.forName` 无兜底——编码名带首尾空格抛 `IllegalCharsetNameException`（基线实测 `" GBK "`）、不支持的别名（如 `"uft-8"`）抛 `UnsupportedCharsetException`（基线实测）直接中断请求；改为 `safeCharset`（trim + `runCatching`）失败时依次回退 HTTP 头 charset → `getHtmlEncode` → ICU `getEncode` → UTF-8（注：meta 标签笔误 NG 原有 `extractHtmlDeclaredCharset` 已做 `isSupported` 校验，仅作回归守卫不冒功）。② `decompressed()` 仅当 `contentType.toString() == "application/zip"` 才解压——带参数的 `application/zip;...` 或 IIS/Windows 常见的 `application/x-zip-compressed` 原样返回压缩字节，规则/书源 zip 导入解出乱码（基线实测读出 `PK` 原始字节）；改为按解析后的 `type/subtype` 匹配并兼容 `x-zip-compressed`。Robolectric 测试 4 条新代码全过、基线 3 条修复断言全败（守卫两边同过） |
@@ -174,6 +175,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `3c4ede866` 构建）：versionName `3.27.010121`，versionCode `28312`，
-  文件名 `legado-ng-feature-release-3.27.010121-vc28312.apk`，
-  APK SHA-256 `408BE25C5FFEA953B5412EE982D809F49204ACAA3AA510A65BF3003556E61272`。
+- 2027-01-01 最新稳定包（由 `d27aeaada` 构建）：versionName `3.27.010122`，versionCode `28314`，
+  文件名 `legado-ng-feature-release-3.27.010122-vc28314.apk`，
+  APK SHA-256 `FDB49A481C1C7B10DA6BBF89B078AB8D920E2FEE43332F1FE3AA5A8B9BF2BF3C`。

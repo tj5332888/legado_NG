@@ -77,12 +77,15 @@ fun ReadAloudPageText.readTextRange(
 ): String {
     val builder = StringBuilder()
     if (size > 0) {
-        for (index in pageIndex..min(pageEndIndex, size - 1)) {
+        // pageIndex 夹紧到合法页范围 [0, size]，防止负值或越界页码导致 textAt(index) 越界
+        val fromIndex = pageIndex.coerceIn(0, size)
+        for (index in fromIndex..min(pageEndIndex, size - 1)) {
             builder.append(textAt(index).replace(readAloudPlaceholder, " "))
             if (pageSplit && !builder.endsWith("\n")) {
                 builder.append("\n")
             }
         }
     }
-    return builder.substring(startPos)
+    // 分页重排后旧起读偏移可能大于或小于当前拼接文本长度，夹紧到 [0, length]（超末尾返回空串）不抛越界异常
+    return builder.substring(startPos.coerceIn(0, builder.length))
 }

@@ -72,12 +72,21 @@ class MobiReader {
         val count = buffer.readUInt32(8)
         var offset = 12
         val map = HashMap<String, Any>()
+        val blockLimit = buffer.limit()
         for (i in 0..<count) {
+            // 防止尾部对齐填充或畸形记录长度导致越界/负长度数组崩溃：
+            // 剩余不足 8 字节记录头或 length<8 / 超出块尾时停止解析已有项
+            if (offset < 0 || offset + 8 > blockLimit) break
             val type = buffer.readUInt32(offset)
             val length = buffer.readUInt32(offset + 4)
+            if (length < 8 || length.toLong() > (blockLimit - offset).toLong()) break
             if (type in exthRecordTypeMap) {
                 val exthRecordType = exthRecordTypeMap[type]!!
                 val name = exthRecordType.name
+                if (exthRecordType.type == "uint" && length < 12) {
+                    offset += length
+                    continue
+                }
                 val data: Any = if (exthRecordType.type == "uint") {
                     buffer.readUInt32(offset + 8)
                 } else {

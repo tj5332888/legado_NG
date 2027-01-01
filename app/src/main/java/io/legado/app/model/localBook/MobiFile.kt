@@ -30,6 +30,7 @@ class MobiFile(var book: Book) {
         @Synchronized
         private fun getMFile(book: Book, reload: Boolean = false): MobiFile {
             if (reload || mFile == null || mFile?.book?.bookUrl != book.bookUrl) {
+                mFile?.closeResources()
                 mFile = MobiFile(book)
                 return mFile!!
             }
@@ -64,17 +65,19 @@ class MobiFile(var book: Book) {
             }
 
         fun clear() {
+            mFile?.closeResources()
             mFile = null
         }
     }
 
     private var fileDescriptor: ParcelFileDescriptor? = null
-    private var mobiBook: MobiBook? = null
+    private var mobiBookCache: MobiBook? = null
+    private val mobiBook: MobiBook?
         get() {
-            if (field == null || fileDescriptor == null) {
-                field = readMobi()
+            if (mobiBookCache == null || fileDescriptor == null) {
+                mobiBookCache = readMobi()
             }
-            return field
+            return mobiBookCache
         }
 
     init {
@@ -82,15 +85,24 @@ class MobiFile(var book: Book) {
     }
 
     private fun readMobi(): MobiBook? {
-        return kotlin.runCatching {
-            BookHelp.getBookPFD(book)?.let {
-                fileDescriptor = it
-                MobiReader().readMobi(it)
-            }
-        }.onFailure {
-            AppLog.put("读取Mobi文件失败\n${it.localizedMessage}", it)
-            it.printOnDebug()
-        }.getOrThrow()
+        val pfd = BookHelp.getBookPFD(book) ?: return null
+        return try {
+            fileDescriptor = pfd
+            MobiReader().readMobi(pfd)
+        } catch (e: Exception) {
+            fileDescriptor = null
+            runCatching { pfd.close() }
+            AppLog.put("读取Mobi文件失败\n${e.localizedMessage}", e)
+            e.printOnDebug()
+            throw e
+        }
+    }
+
+    private fun closeResources() {
+        // 只访问缓存字段本身，不触发 mobiBook 懒加载读取
+        mobiBookCache?.close()
+        mobiBookCache = null
+        fileDescriptor = null
     }
 
     private fun getChapterList(): ArrayList<BookChapter> {
@@ -309,6 +321,7 @@ class MobiFile(var book: Book) {
 
     private fun upBookInfo() {
         if (mobiBook == null) {
+            closeResources()
             mFile = null
             book.intro = "书籍导入异常"
         } else {

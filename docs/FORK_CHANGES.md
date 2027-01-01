@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `29c85380b` | 修复 UMD 解析两处底层读取错位 bug：① `StreamReader` 所有批量读取方法只调一次 `is.read(b)` 且忽略返回值——短读时数组剩余位置保留默认 `0` 静默当真实数据解码、EOF 时 `readByte`/`readUint8` 返回 `0` 不报错且 `offset` 仍按请求长度前进（基线实测每次给 2 字节流读 4 字节 `readIntLe` 得 `26197` 而非 `0x88776655`）；改为 `readFully` 循环读满，EOF 抛 `EOFException` 且 offset 只累计实际读到字节，`len==0` 返回非 null 空数组，`skip` 不分配大数组循环跳过。② `UmdReader.readAdditionalSection` 的未知 `default` 分支与 `case 14`/`15`（读取代码被注释）**完全不消费该节声明的 length 字节负载**——后续循环把负载字节当块标识读，一旦非 `0x24('$')` 即提前退出循环导致后续书名/章节/正文节整段漏解析（合成 UMD 基线实测书名变 null）；改为完整消费负载，`case 131` 非 4 倍数零头补齐、`case 132` 按 `startOffset` 对齐到节长度。纯 JVM 测试 3 条新代码全过、旧基线 3/3 全败 |
 | `ca2f742e4` | 修复 epublib `Resources` 双索引表不一致：`Resources` 同时维护 `resources`（按 href）和 `resourcesById`（按 id），原 `remove(href)` 只删 href 表不删 id 表（`EpubWriter` 移除重复 NCX 资源时真实调用）——删后 `getById`/`containsId` 仍能命中已删资源，再添加同 id 新资源会被 `fixResourceId` 误判占用改名成 `item_1`；`add` 用新资源覆盖同 href 旧资源时旧 id 映射也永久残留在 `resourcesById` 成为幽灵条目。修复为 `remove` 同步删除指向被删对象的 id 映射（`resourcesById.get(id) == removed` 身份校验），`add` 在 `fixResourceId` 前先移除将被替换的同 href 旧资源的 id 映射。新增纯 JVM 测试 2 条（新代码 2/2 过，旧基线 2/2 全败） |
 | `5e329ed58` | 修复压缩包导入/书源解压两处底层 bug：① `LibArchiveUtils.newStringFromBytes` 非 UTF-8 文件名解码直接 `CharsetDetector.detectAll().first().name`——基线实测单字节 `0xFF` 等文件名会让 `detectAll()` 返回**空数组**，`first()` 抛 `NoSuchElementException: Array is empty` 中断整个压缩包浏览/解压（另有 ICU 编码名不被 Java `Charset.forName` 支持的隐患）；改为 `decodeEntryNameBytes` 按候选顺序安全尝试解码并回退 UTF-8。② `ArchiveUtils.deCompress` 默认缓存子目录只按**压缩包文件名 MD5** 建目录且从不清旧文件——不同来源同名 `books.zip`（或同名压缩包内容更新）共用目录，上次残留的本次没有的文件留在目录里污染书源 `unArchiveFile` 列目录结果，同名包并发解压还会互写覆盖；改为按目标目录 canonicalPath 加锁并在解压前 `prepareCleanExtractionDir` 清空目录内旧文件（保持原目录相对路径规则不变以兼容书源路径拼接）。纯 JVM 测试 3 条新代码全过、旧基线 2 条失败 |
 | `3402703d2` | 修复 epublib XML 编码识别链（`Resource.getReader` → `XmlStreamReader` → `BOMInputStream`）多处底层 bug：① `BOMInputStream` 原先仅 `SDK_INT >= N` 才用 `List.sort` 排 BOM 长度序（`minSdk 21` 下 Android 5/6 完全不排序）——`XmlStreamReader.BOMS` 中 `UTF_16LE(FF FE)` 排在 `UTF_32LE(FF FE 00 00)` 之前，UTF-32LE 文件被误判成 UTF-16LE 导致 OPF/NCX/章节乱码；且 `Arrays.asList` 原地排序会篡改调用方静态数组。改为复制 `ArrayList` + 全 API 可用的 `Collections.sort` 按长度降序（去掉 `android.os.Build` 依赖纯 JVM 可测）；② `getBOM` 把 EOF(-1) 计入 `fbLength` 产生伪槽位、`matches` 注释掉长度校验直接用数组默认 `0` 对比（2 字节 `FF FE` 短流可被默认 `00 00` 误匹配为 4 字节 UTF-32LE）——改为 EOF 不计入 `fbLength` 并前置 `bom.length() > fbLength` 拦截，`!include` 按有效 `fbLength` 跳过；③ `read(b, off, 0)` 补 `len==0 → 0` 契约与边界检查（旧代码 EOF 处返回 -1 违反契约）；④ `XmlStreamReader` 的 `CHARSET_PATTERN` 加 `CASE_INSENSITIVE` 修复 HTTP `Content-Type` 中 `Charset=UTF-8` 大小写参数漏识别。纯 JVM 测试 3 条新代码全过、旧基线 3/3 全败 |
@@ -149,6 +150,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `ca2f742e4` 构建）：versionName `3.27.010115`，versionCode `28262`，
-  文件名 `legado-ng-feature-release-3.27.010115-vc28262.apk`，
-  APK SHA-256 `7BD06D7B6C028F8AC15B8AB176E70B0D9ABCC70A9B0DE8E509996BDBBD1F8484`。
+- 2027-01-01 最新稳定包（由 `29c85380b` 构建）：versionName `3.27.010115`，versionCode `28264`，
+  文件名 `legado-ng-feature-release-3.27.010115-vc28264.apk`，
+  APK SHA-256 `CA1B0D6701067390057805684548717396B83DDF88B09CD4C240ABB7D8E8D8BD`。

@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `1695b129c` | 修复阅读页默认每页渲染记录锁 `CanvasRecorderLocked`（`TextPage` 用 `CanvasRecorderFactory.create(true)` 默认启用）三处并发/锁 bug：① `beginRecording` 先 `lock()` 后直接调 delegate 无 `try/catch`，底层抛异常时 `ReentrantLock` 永久不释放导致后续渲染/绘制线程死锁；② `endRecording` 抛异常同理跳过 `unlock()`（基线两条用例均阻塞 3 秒超时实测失败）；③ `draw`/`endRecording`/`recycle` 在判空后多次 `lock!!`，并发 `recycle` 把 `lock` 置 null 后触发 NPE 或让旧锁对象永远解不开。改为 `lock` 加 `@Volatile`、全程使用捕获的本地锁引用、`try/finally` 保证必解锁且 `endRecording` 仅在 `isHeldByCurrentThread` 时释放。Robolectric 测试 3 条新代码全过、基线 2 条失败 |
 | `abd3a0288` | 修复 `AlphanumComparator`（文件管理、本地书籍导入列表、本地 BGM 音频导入排序使用）数字块比较忽略前导零实际数值的问题：原直接用原始数字块长度比大小，导致 `"第002话"` 排在 `"第10话"` 后面、`"01"` 排在 `"2"` 后面（基线实测排序为 `[第2话, 第01话, 第10话, 第002话, 第100话]`）。改为剥前导零后按有效数字长度 + 逐位数值比较（零 `BigInteger` 分配），数值相同时以原始块长度作稳定 tie-break 保证严格弱序。纯 JUnit 测试 3 条（含反对称与传递性穷举契约验证）新代码全过、旧基线 2 条失败 |
 | `98163e4df` | 修复 `BookSource.removeErrorComment`（书源校验 `CheckSourceService` 每次都会调用）破坏用户备注格式：它按 `\n\n` split 移除 `"// Error: "` 块后却用 `joinToString("\n")`（单换行）拼回，与 `addErrorComment` 的 `\n\n` 拼接不对称——即使备注里没有错误块，用户备注原有的空行分段也会在每次书源校验后被压成单换行（基线实测无错误调用即发生 ComparisonFailure）。改为 `joinToString("\n\n")`，无错误时原文不变，纯错误清空契约不变。纯 JUnit 测试 3 条新代码全过、基线 2 条失败 |
 | `fc18bd365` | 修复 EPUB 3 导出导航 `NCXDocumentV3` 对无链接父卷节点（`resource == null` 的纯分组 `TOCReference`，如目录树中间路径节点）的处理：原先跳过父节点并把子节点包成**裸 `<ol>` 直接嵌进父 `<ol>`**（中间无 `<li>` 违反 EPUB 3 nav 规范，且父卷标题丢失）。改为统一走已有的 `writeNavPointStart`（无 href 走 `<span>` 标签、有 href 走 `<a>`）输出规范的 `<li><span>标题</span><ol>…</ol></li>`；并让 `TitledResourceReference.getCompleteHref()` 在 `resource`/`href` 为 null 时返回 `""` 替代 NPE（基线实测 NPE），`PackageDocumentWriter.writeGuideReference` 跳过无资源引用防止 Guide 写出 NPE 或空 href。Robolectric 新测试 2 条 + 既有 EpubWriter 测试 3 条新代码全过、基线 2 条失败 |
@@ -202,6 +203,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `abd3a0288` 构建）：versionName `3.27.010205`，versionCode `28368`，
-  文件名 `legado-ng-feature-release-3.27.010205-vc28368.apk`，
-  APK SHA-256 `CF18F98052D40F59F6B4D95F3197F5291F9247EAE061B15F7AB1A30959601E8C`。
+- 2027-01-02 最新稳定包（由 `1695b129c` 构建）：versionName `3.27.010205`，versionCode `28370`，
+  文件名 `legado-ng-feature-release-3.27.010205-vc28370.apk`，
+  APK SHA-256 `E4F6D44C993B953BB67380A93588B215D975107CE47F5F6AC97A7C953094A302`。

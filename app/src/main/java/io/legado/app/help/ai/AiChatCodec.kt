@@ -53,10 +53,21 @@ internal fun JsonObject.requireNoAiError(event: String? = null, request: Request
 internal fun BufferedReader.readAiSseFrames(accept: (event: String?, data: String) -> Boolean) {
     var event: String? = null
     val data = mutableListOf<String>()
+    var firstLine = true
     while (true) {
-        val line = readLine()
+        val rawLine = readLine()
+        // SSE 规范要求剥掉流开头的单个 UTF-8 BOM，否则首行 \uFEFFdata:/event: 无法识别导致首帧被丢弃
+        val line = if (firstLine && rawLine != null) {
+            firstLine = false
+            rawLine.removePrefix("\uFEFF")
+        } else rawLine
         if (line == null || line.isEmpty()) {
-            if (data.isNotEmpty() && accept(event, data.joinToString("\n"))) return
+            if (data.isNotEmpty()) {
+                val payload = data.joinToString("\n")
+                // 按 WHATWG SSE 规范，拼接后的 data 为空字符串（如裸 data: 保活帧）不派发，
+                // 避免调用方对空字符串 JsonParser.parseString("") 抛异常中断整条流
+                if (payload.isNotEmpty() && accept(event, payload)) return
+            }
             if (line == null) return
             event = null
             data.clear()

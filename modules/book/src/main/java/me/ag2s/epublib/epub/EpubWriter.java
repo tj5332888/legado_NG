@@ -31,20 +31,17 @@ public class EpubWriter {
     private static final String TAG = EpubWriter.class.getName();
     private BookProcessor bookProcessor;
 
-    private EpubWriterProcessor epubWriterProcessor;
+    private EpubWriterProcessor epubWriterProcessor = new EpubWriterProcessor();
 
     public EpubWriter() {
         this(BookProcessor.IDENTITY_BOOKPROCESSOR);
-        this.epubWriterProcessor = new EpubWriterProcessor();
-        // 写入MimeType、Container，初始化TOCResource整体为1
-        // 写入PackageDocument 为1
-        // 关闭流 为1
-        this.epubWriterProcessor.setTotalProgress(3);
     }
 
 
     public EpubWriter(BookProcessor bookProcessor) {
         this.bookProcessor = bookProcessor;
+        // 两个构造器都必须初始化进度处理器（原先带参构造未初始化导致 setCallback/write 直接 NPE）
+        this.epubWriterProcessor.setTotalProgress(3);
     }
 
     public EpubWriter setCallback(EpubWriterProcessor.Callback callback) {
@@ -59,15 +56,27 @@ public class EpubWriter {
         epubWriterProcessor.setTotalProgress(epubWriterProcessor.getTotalProgress() + book.getResources().size());
         book = processBook(book);
         ZipOutputStream resultStream = new ZipOutputStream(out);
-        //resultStream.setLevel(ZipOutputStream.STORED);
-        writeMimeType(resultStream);
-        writeContainer(resultStream);
-        initTOCResource(book);
-        epubWriterProcessor.updateCurrentProgress(1);
-        writeResources(book, resultStream);
-        writePackageDocument(book, resultStream);
-        epubWriterProcessor.updateCurrentProgress(epubWriterProcessor.getCurrentProgress() + 1);
-        resultStream.close();
+        boolean completed = false;
+        try {
+            //resultStream.setLevel(ZipOutputStream.STORED);
+            writeMimeType(resultStream);
+            writeContainer(resultStream);
+            initTOCResource(book);
+            epubWriterProcessor.updateCurrentProgress(1);
+            writeResources(book, resultStream);
+            writePackageDocument(book, resultStream);
+            resultStream.close();
+            completed = true;
+            epubWriterProcessor.updateCurrentProgress(epubWriterProcessor.getCurrentProgress() + 1);
+        } finally {
+            if (!completed) {
+                try {
+                    resultStream.close();
+                } catch (IOException ignored) {
+                    // 不覆盖原始导出异常
+                }
+            }
+        }
         epubWriterProcessor.updateCurrentProgress(epubWriterProcessor.getCurrentProgress() + 1);
         if (Objects.nonNull(epubWriterProcessor.getCallback())) {
             epubWriterProcessor.getCallback().onEnd(book);
@@ -102,7 +111,7 @@ public class EpubWriter {
     }
 
 
-    private void writeResources(EpubBook book, ZipOutputStream resultStream) {
+    private void writeResources(EpubBook book, ZipOutputStream resultStream) throws IOException {
         for (Resource resource : book.getResources().getAll()) {
             writeResource(resource, resultStream);
             epubWriterProcessor.updateCurrentProgress(epubWriterProcessor.getCurrentProgress() + 1);
@@ -115,18 +124,22 @@ public class EpubWriter {
      * @param resource     resource
      * @param resultStream resultStream
      */
-    private void writeResource(Resource resource, ZipOutputStream resultStream) {
+    private void writeResource(Resource resource, ZipOutputStream resultStream) throws IOException {
         if (resource == null) {
             return;
         }
-        try {
+        try (InputStream inputStream = resource.getInputStream()) {
             resultStream.putNextEntry(new ZipEntry("OEBPS/" + resource.getHref()));
-            InputStream inputStream = resource.getInputStream();
-
             IOUtil.copy(inputStream, resultStream);
-            inputStream.close();
+            resultStream.closeEntry();
         } catch (Exception e) {
+            // 原先吞掉异常只打日志，导致产出缺资源/半截资源的损坏 EPUB 且 OPF 仍引用它、输入流泄漏；
+            // 改为抛出 IOException 中止导出，由上层报错清理不完整文件。
             Log.e(TAG, e.getMessage(), e);
+            if (e instanceof IOException) {
+                throw (IOException) e;
+            }
+            throw new IOException("Failed to write EPUB resource: " + resource.getHref(), e);
         }
     }
 
@@ -134,8 +147,12 @@ public class EpubWriter {
     private void writePackageDocument(EpubBook book, ZipOutputStream resultStream) throws IOException {
         resultStream.putNextEntry(new ZipEntry("OEBPS/content.opf"));
         XmlSerializer xmlSerializer = EpubProcessorSupport.createXmlSerializer(resultStream);
+        if (xmlSerializer == null) {
+            throw new IOException("Unable to create XmlSerializer for content.opf");
+        }
         PackageDocumentWriter.write(this, xmlSerializer, book);
         xmlSerializer.flush();
+        resultStream.closeEntry();
 //		String resultAsString = result.toString();
 //		resultStream.write(resultAsString.getBytes(Constants.ENCODING));
     }
@@ -167,7 +184,7 @@ public class EpubWriter {
     private void writeMimeType(ZipOutputStream resultStream) throws IOException {
         ZipEntry mimetypeZipEntry = new ZipEntry("mimetype");
         mimetypeZipEntry.setMethod(ZipEntry.STORED);
-        byte[] mimetypeBytes = MediaTypes.EPUB.getName().getBytes();
+        byte[] mimetypeBytes = MediaTypes.EPUB.getName().getBytes(java.nio.charset.StandardCharsets.UTF_8);
         mimetypeZipEntry.setSize(mimetypeBytes.length);
         mimetypeZipEntry.setCrc(calculateCrc(mimetypeBytes));
         resultStream.putNextEntry(mimetypeZipEntry);

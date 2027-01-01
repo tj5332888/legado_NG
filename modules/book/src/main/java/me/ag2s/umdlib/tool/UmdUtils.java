@@ -75,20 +75,31 @@ public class UmdUtils {
      * @throws Exception 解码时失败时
      */
     public static byte[] decompress(byte[] compress) throws Exception {
+        if (compress == null || compress.length == 0) {
+            return new byte[0];
+        }
         Inflater inflater = new Inflater();
-        inflater.reset();
-        inflater.setInput(compress);
-
-        ByteArrayOutputStream baos = new ByteArrayOutputStream(compress.length);
-        try (baos) {
+        try {
+            inflater.setInput(compress);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(compress.length);
             byte[] buff = new byte[BUFFER_SIZE];
             while (!inflater.finished()) {
                 int count = inflater.inflate(buff);
-                baos.write(buff, 0, count);
+                if (count > 0) {
+                    baos.write(buff, 0, count);
+                } else if (inflater.needsDictionary()) {
+                    // 预设字典缺失：数据无法继续解压，抛错退出而不是死循环
+                    throw new java.util.zip.DataFormatException("UMD compressed data requires preset dictionary");
+                } else {
+                    // count==0 且未 finished：输入已耗尽（数据截断/损坏）或卡住——原 while(!finished()) 会 100% CPU 永久死循环
+                    throw new java.io.EOFException("Unexpected end of compressed UMD data");
+                }
             }
+            return baos.toByteArray();
+        } finally {
+            // 无论成功还是抛出 DataFormatException/EOFException 都必须释放 native zlib 资源
+            inflater.end();
         }
-        inflater.end();
-        return baos.toByteArray();
     }
 
 
@@ -104,11 +115,11 @@ public class UmdUtils {
         try (FileInputStream fis = new FileInputStream(f)) {
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             BufferedInputStream bis = new BufferedInputStream(fis);
-            int ch;
-            while ((ch = bis.read()) >= 0) {
-                baos.write(ch);
+            byte[] buffer = new byte[BUFFER_SIZE];
+            int count;
+            while ((count = bis.read(buffer)) > 0) {
+                baos.write(buffer, 0, count);
             }
-            baos.flush();
             return baos.toByteArray();
         }
     }

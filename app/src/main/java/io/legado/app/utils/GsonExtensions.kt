@@ -161,10 +161,11 @@ class IntJsonDeserializer : JsonDeserializer<Int?> {
         return when {
             json.isJsonPrimitive -> {
                 val prim = json.asJsonPrimitive
-                if (prim.isNumber) {
-                    prim.asNumber.toInt()
-                } else {
-                    null
+                when {
+                    prim.isNumber -> prim.asNumber.toInt()
+                    // 书源 API 常把整数字段返回成字符串 "123"，这类合法整数串应正常解析而非当脏数据跳过置 0
+                    prim.isString -> prim.asString.trim().toIntOrNull()
+                    else -> null
                 }
             }
 

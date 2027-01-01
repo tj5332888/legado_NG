@@ -106,15 +106,14 @@ object CookieStore : CookieManagerInterface {
         }
         val pairArray = cookie.split(semicolonRegex).dropLastWhile { it.isEmpty() }.toTypedArray()
         for (pair in pairArray) {
-            val pairs = pair.split(equalsRegex, 2).dropLastWhile { it.isEmpty() }.toTypedArray()
-            if (pairs.size <= 1) {
-                continue
-            }
-            val key = pairs[0].trim { it <= ' ' }
-            val value = pairs[1]
-            if (value.isNotBlank() || value.trim { it <= ' ' } == "null") {
-                cookieMap[key] = value.trim { it <= ' ' }
-            }
+            val eq = pair.indexOf('=')
+            if (eq <= 0) continue
+            val key = pair.substring(0, eq).trim { it <= ' ' }
+            if (key.isEmpty()) continue
+            // RFC 6265 允许空值 cookie（如 foo=）；split+dropLastWhile 和 isNotBlank 会把空值 cookie 丢掉，
+            // 导致 replaceCookie 合并更新时无法把已有 cookie 的值清空/覆盖为空。值中后续 '=' 原样保留。
+            val value = pair.substring(eq + 1).trim { it <= ' ' }
+            cookieMap[key] = value
         }
         return cookieMap
     }

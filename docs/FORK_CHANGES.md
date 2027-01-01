@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `19ff25d39` | 修复两处通用工具逻辑 bug：① `StringUtils.dateConvert` 天数差写 `difHour / 60`（`difHour` 已是小时，又除了 60 导致昨天/今天 `difDate` 恒 0），且即使按经过小时数除 24 在上午不足 24h 时也会把昨天零点判成今天——改为用 Calendar 取今天零点与日期零点的时间戳差按天折算（四舍五入兼容夏令时），昨天纯日期字符串任意时刻都显示「昨天」（基线实测 `expected 昨天 but was 今天`）。② `UrlUtil.getSuffix` 原先 `substringAfterLast("/")` 在剥 `?`/`#` **之前**执行——把 `?next=/a/b/file.zip` 或 `#frag/audio.mp3` 查询参数/片段里的伪路径后缀误当文件后缀（影响书源 JS 下载类型推断 `JsExtensions` 与图片后缀 `BookHelp`）——调整为先剥 query/fragment 再取路径末段扩展名（基线实测返回 `zip` 而非默认 `bin`）。另核实 `chineseNumToInt` 20 个标准中文数字用例全对未动、Kotlin `String.split("|")` 为字面量重载无正则误用。纯 JVM 测试 2 条新代码全过、旧基线 2/2 全败 |
 | `c17b2f4b3` | 修复 SAF 文件读取 `Uri.readBytes` / `DocumentFile.readBytes`（及两者 readText）把 `available()` 当文件长度分配并单次 `read`：云盘/SAF 提供方的 `available()` 可能只给 0 或很小的字节数，叠加单次短读导致读出空文件或带零填充的截断数组（基线实测 20000 字节流读出长度 0）。影响旧版备份恢复 `ImportOldData`、阅读样式/高亮包导入 `ReadStyleDialog`、TTS 配置导入及通用 `FileDoc` 读取。改为 `openInputStream(...)?.use { it.readBytes() }` 循环读到 EOF 正确处理短读并自动关流，readText 显式 UTF-8。Robolectric `ShadowContentResolver.registerInputStreamSupplier` 注入 `available()=0/32` + 每次最多 7 字节短读流验证，新代码 2/2 过、旧基线 2/2 返回空数组失败 |
 | `665951a69` | 加固 MOBI 两种压缩解压器边界（`Lz77Decompressor` 用于 compression=2，`HuffcdicDecompressor` 用于 17480）：① LZ77 输出缓冲固定 `textRecordSize`，各写入分支与回溯拷贝无容量检查，异常数据展开超缓冲抛 `ArrayIndexOutOfBoundsException`（基线实测 4 字节缓冲写第 5 字节越界）；且异常时池化 `out` 不归还（原仅 `result.also` 归还）。改为写入前查容量不足安全截断 + `try/finally` 必归还池缓冲，正常数据解码字节完全一致。② HUFF `while (code < mincodeTable[codelen]) codelen++` 无上界可冲过 32 越界（基线实测 `Index 33 out of bounds for length 33`），`codelen` 停在 0 时 bit 计数不前进原地死循环写输出；字典 `dictionary[index]` 无范围校验（基线实测 `Index 1 out of bounds`）；字典递归解压无深度限制可栈溢出。改为码长上限 32 与合法区间 1..32 校验、字典索引范围检查（异常时安全停止返回已解码部分）与递归深度上限 32。纯 JVM 测试 4 条新代码全过、旧基线后 3 条按预期全败（第 1 条正常契约两边同过） |
 | `6cbf78a71` | 修复 MOBI 正文流与 Uri 上传三处 bug：① `MobiBook.getTextRecord` 越界守卫写成了 `index < 0 && index >= numTextRecords`（恒 false）——基线实测 `getTextRecord(-1)` 不抛错反而返回 PalmDOC 占位头记录，改 `\|\|`。② `getTextRecordInputStream`（`KF6Book`/`KF8Book` 正文读取共用）遇到中间 0 字节空文本记录时 `if` 只前进一条记录就 `bis.read()` 返回 -1 被当成**整本书 EOF** 提前截断后续全部正文（基线实测一次读 5 字节只拿到 `AB` 2 字节）——改 `while` 连续跳过空记录并补高效跨记录批量 `read(b,off,len)` 与空表安全 `lastOrNull()`。③ `skip(n)` 存在 `n.toInt()` 溢出（`Long.MAX_VALUE` 变负返回负数结果）、负 `n` 不拦且反增剩余字节、二分索引 `abs(bIndex+1)` 精确命中差一错位——改为逐记录精确跳过按实际跳过字节更新状态；另修 `Uri.toRequestBody.contentLength()` 每次被 OkHttp 调用都新开流读 `available()` 从不关闭的上传 fd 泄漏（改 `.use` 关闭）。Robolectric 测试 2 条新代码全过、旧基线 2/2 全败 |
@@ -159,6 +160,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `c17b2f4b3` 构建）：versionName `3.27.010118`，versionCode `28282`，
-  文件名 `legado-ng-feature-release-3.27.010118-vc28282.apk`，
-  APK SHA-256 `DDED6DDDE0618A8222E4ED1F960E21C2C57381744E34CEEBFFF3BB7E1D4C074E`。
+- 2027-01-01 最新稳定包（由 `19ff25d39` 构建）：versionName `3.27.010118`，versionCode `28284`，
+  文件名 `legado-ng-feature-release-3.27.010118-vc28284.apk`，
+  APK SHA-256 `EF73429B7FE6BC5422F37E0C76B78CAD11DE81B095141FB7E1AC043FB61DA6B9`。

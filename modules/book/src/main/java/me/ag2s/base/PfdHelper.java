@@ -54,7 +54,13 @@ public final class PfdHelper {
     }
 
     public static int read(ParcelFileDescriptor pfd) throws IOException {
-        return (read(pfd, readBuffer, 0, 1) != -1) ? readBuffer[0] & 0xff : -1;
+        int count = read(pfd, readBuffer, 0, 1);
+        return singleByteResult(count, readBuffer[0]);
+    }
+
+    /** 纯函数：Os.read 返回 count 时单字节读取结果（count<=0 即 EOF/无数据时返回 -1，绝不返回残留旧字节） */
+    static int singleByteResult(int count, byte value) {
+        return count > 0 ? value & 0xff : -1;
     }
 
     public static int read(ParcelFileDescriptor pfd, byte[] b, int off, int len) throws IOException {

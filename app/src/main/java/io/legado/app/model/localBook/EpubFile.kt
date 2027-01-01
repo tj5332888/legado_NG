@@ -18,6 +18,7 @@ import io.legado.app.model.epub.EpubArchive
 import io.legado.app.model.epub.EpubArchiveEntry
 import io.legado.app.model.epub.EpubPackageParser
 import io.legado.app.utils.FileUtils
+import io.legado.app.utils.UrlUtil
 import io.legado.app.utils.isXml
 import io.legado.app.utils.printOnDebug
 import me.ag2s.epublib.domain.EpubBook
@@ -33,7 +34,6 @@ import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.URLDecoder
 import java.nio.charset.Charset
 
 class EpubFile(var book: Book) {
@@ -44,6 +44,7 @@ class EpubFile(var book: Book) {
         @Synchronized
         private fun getEFile(book: Book, reload: Boolean = false): EpubFile {
             if (reload || eFile == null || eFile?.book?.bookUrl != book.bookUrl) {
+                eFile?.closeResources()
                 eFile = EpubFile(book)
                 //对于Epub文件默认不启用替换
                 //io.legado.app.data.entities.Book getUseReplaceRule
@@ -90,6 +91,7 @@ class EpubFile(var book: Book) {
             }
 
         fun clear() {
+            eFile?.closeResources()
             eFile = null
         }
     }
@@ -101,19 +103,21 @@ class EpubFile(var book: Book) {
      */
     private var fileDescriptor: ParcelFileDescriptor? = null
     private var sourceArchive: AndroidZipFile? = null
-    private var epubBook: EpubBook? = null
+    private var epubBookCache: EpubBook? = null
+    private val epubBook: EpubBook?
         get() {
-            if (field == null || fileDescriptor == null) {
-                field = readEpub()
+            if (epubBookCache == null || fileDescriptor == null) {
+                epubBookCache = readEpub()
             }
-            return field
+            return epubBookCache
         }
-    private var epubBookContents: List<Resource>? = null
+    private var epubBookContentsCache: List<Resource>? = null
+    private val epubBookContents: List<Resource>?
         get() {
-            if (field == null || fileDescriptor == null) {
-                field = epubBook?.contents
+            if (epubBookContentsCache == null || fileDescriptor == null) {
+                epubBookContentsCache = epubBook?.contents
             }
-            return field
+            return epubBookContentsCache
         }
 
     init {
@@ -138,12 +142,20 @@ class EpubFile(var book: Book) {
 
 
         }.onFailure {
-            fileDescriptor?.close()
-            fileDescriptor = null
-            sourceArchive = null
+            // 连 zip 句柄与 PFD 一起关闭，不能只关 PFD 漏掉已打开的 AndroidZipFile
+            closeResources()
             AppLog.put("读取Epub文件失败\n${it.localizedMessage}", it)
             it.printOnDebug()
         }.getOrThrow()
+    }
+
+    private fun closeResources() {
+        runCatching { sourceArchive?.close() }
+        sourceArchive = null
+        runCatching { fileDescriptor?.close() }
+        fileDescriptor = null
+        epubBookCache = null
+        epubBookContentsCache = null
     }
 
     private fun getContent(chapter: BookChapter, capture: EpubSourceCapture? = null): String? {
@@ -202,8 +214,9 @@ class EpubFile(var book: Book) {
             book.getDelTag(Book.hTag), capture)
     private fun getImage(href: String): InputStream? {
         if (href == "cover.jpeg") return epubBook?.coverImage?.inputStream
-        val abHref = URLDecoder.decode(href, "UTF-8")
-        return epubBook?.resources?.getByHref(abHref)?.inputStream
+        // 路径中的 + 是字面加号不能当空格（原 URLDecoder 会把 + 转成空格导致含 + 图片找不到），统一走百分号解码
+        val abHref = UrlUtil.decodePercentBytes(href.substringBefore('#'), Charsets.UTF_8)
+        return epubBook?.resources?.getByHref(abHref)?.inputStream ?: epubBook?.resources?.getByHref(href)?.inputStream
     }
 
     private fun upBookCover(fastCheck: Boolean = false): Boolean {
@@ -238,6 +251,7 @@ class EpubFile(var book: Book) {
 
     private fun upBookInfo() {
         if (epubBook == null) {
+            closeResources()
             eFile = null
             book.intro = "书籍导入异常"
         } else {
@@ -245,7 +259,7 @@ class EpubFile(var book: Book) {
             val metadata = epubBook!!.metadata
             book.name = metadata.firstTitle
             if (book.name.isEmpty()) {
-                book.name = book.originName.replace(".epub", "")
+                book.name = book.originName.replace(Regex("(?i)\\.epub$"), "")
             }
 
             if (metadata.authors.isNotEmpty()) {
@@ -431,7 +445,7 @@ class EpubFile(var book: Book) {
 
 
     protected fun finalize() {
-        fileDescriptor?.close()
+        closeResources()
     }
 
     private fun getWordCount(list: ArrayList<BookChapter>, book: Book) {

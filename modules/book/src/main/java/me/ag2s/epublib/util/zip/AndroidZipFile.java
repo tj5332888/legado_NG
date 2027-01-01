@@ -442,7 +442,7 @@ public class AndroidZipFile implements ZipConstants {
         }
     }
 
-    private static class PartialInputStream extends InputStream {
+    static class PartialInputStream extends InputStream {
         private final ParcelFileDescriptor pfd;
         long filepos, end;
 
@@ -459,26 +459,50 @@ public class AndroidZipFile implements ZipConstants {
             return (int) amount;
         }
 
+        // 包级可见底层读取接缝便于纯 JVM 单测注入短读流；默认实现与原逻辑完全一致
+        int readByteFromPfd() throws IOException {
+            return PfdHelper.read(pfd);
+        }
+
+        int readFromPfd(byte[] b, int off, int len) throws IOException {
+            return PfdHelper.read(pfd, b, off, len);
+        }
+
+        void seekTo(long position) throws IOException {
+            seek(pfd, position);
+        }
+
         public int read() throws IOException {
-            if (filepos == end)
+            if (filepos >= end)
                 return -1;
             synchronized (pfd) {
-                seek(pfd, filepos++);
-                return PfdHelper.read(pfd);
+                seekTo(filepos);
+                int value = readByteFromPfd();
+                if (value >= 0)
+                    filepos++;
+                return value;
             }
         }
 
         public int read(byte[] b, int off, int len) throws IOException {
-            if (len > end - filepos) {
-                len = (int) (end - filepos);
-                if (len == 0)
-                    return -1;
-            }
+            if (len == 0)
+                return 0;
+            long remaining = end - filepos;
+            if (remaining <= 0)
+                return -1;
+            if (len > remaining)
+                len = (int) remaining;
             synchronized (pfd) {
-                seek(pfd, filepos);
-                int count = PfdHelper.read(pfd, b, off, len);
-                if (count > 0)
-                    filepos += len;
+                seekTo(filepos);
+                int count = readFromPfd(b, off, len);
+                if (count > 0) {
+                    // 必须按实际读到的字节数 count 推进偏移：底层 Os.read 允许短读，原写 filepos += len
+                    // 会在短读时跳过未读取的字节导致后续 zip 数据流错位
+                    filepos += count;
+                    return count;
+                }
+                if (count == 0)
+                    return -1;
                 return count;
             }
         }

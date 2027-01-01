@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `57ab4d226` | 修复 epublib `ResourceUtil.createResource(File)` 文件流句柄泄漏：原写 `byte[] data = IOUtil.toByteArray(new FileInputStream(file));`——`FileInputStream` 内联创建无任何引用关闭，而 epublib `IOUtil.toByteArray(InputStream)` 只做复制不关闭调用方流。每次调用泄漏一个 native 文件描述符，累积易触发 `Too many open files`，在 Windows 上更是直接锁住文件无法删除/覆盖。改为 `try (FileInputStream input = new FileInputStream(file))` 正常/异常均立即关流。纯 JUnit 测试验证读取后立即可删除文件——新代码通过、旧基线在 Windows 实测报 `FileSystemException: 另一个程序正在使用此文件` 失败 |
 | `a02c26361` | 修复 epublib `PackageDocumentMetadataWriter`（EPUB 编辑保存重写 OPF metadata）两处数据丢失/脏数据问题：① `writeIdentifiers` 硬编码 `identifiers.subList(1, ...)` 遍历非主标识符——`getBookIdIdentifier` 可选中下标非 0 的 `isBookId` 标识符为主标识符，此时 `identifiers[0]` 被直接跳过不写，保存后静默丢一个 `dc:identifier`；改为遍历完整列表仅按引用跳过已写出的 `bookIdIdentifier`（`BOOK_ID_ID` 与 package 的 `unique-identifier` 引用不变）。② 作者/贡献者拼接 `firstname + " " + lastname` 与 `lastname + ", " + firstname`：单名构造 `Author(singleName)`（firstname 为空串）产出 `" 张三"` 和 `"张三, "` 尾逗号，`lastname=null` 时产出字面 `"null"`；抽 `writeAuthorElement` 空值安全拼接（双段姓名如 `John Doe` 输出与原来逐字一致）。纯 JUnit 用 JDK Proxy 录 XmlSerializer 测试 2 条新代码全过、基线 2/2 全败 |
 | `d16cbb3df` | 修复 AI 流式响应共享 SSE 解析器 `readAiSseFrames`（`AiChatCodec.kt`，Claude 与 Gemini `readStream` 共用且回调内直接 `JsonParser.parseString(data)`）两处不符合 WHATWG SSE 规范的边界：① 未剥流首 UTF-8 BOM（`\uFEFF`），首行若为 `\uFEFFevent: message_start` 事件名被吞（首帧以 `event=null` 派发导致类型回退识别失败，基线实测 `message_start` 变 `null`），首行若为 `data:` 则首帧整帧丢失；改为首行 `removePrefix("\uFEFF")`。② 空 `data` 保活帧（裸 `data:` 或 `data: `）因列表非空而回调 `accept("")`——调用方对空串 `parseString` 直接抛 `JsonSyntaxException` 中断整条 AI 流（基线实测多派发 2 个空 payload）；改为按规范拼接后 `payload` 为空串不派发但仍重置 event/data 缓冲。多行 data `\n` 拼接、只剥冒号后一个空格、注释忽略不变。纯 JUnit 测试 3 条新代码全过、基线 2 条修复断言全败（守卫同过） |
 | `e902479e3` | 修复视频弹幕解析器 `BiliDanmukuParser`（SAX）三个经典 bug：① `startElement` 对 `<d>` 的 `p` 属性空值未判直接 `split`（NPE）、未判逗号字段数（`p="12"` 越界）、未捕获 `NumberFormatException`，而外层 `parse()` 只 catch `SAXException`/`IOException`——上游 XML 混入一条脏 `<d>` 节点导致整份弹幕解析中断失败；改为单条容错跳过 + `parse()` 兜底 catch RuntimeException。② `characters()` 每次直接 `fillText` 覆盖文本——SAX 规范允许文本分块多次回调，弹幕只剩最后一段且高级弹幕半截 JSON 解析失败被丢；改为 `textBuffer` 累积到 `</d>` 再一次性解析文本与高级弹幕参数（高级弹幕参数解析整体容错只丢单条）。③ 手动 `decodeXmlString` 二次解码实体（SAX 已解码过一次，用户字面写的 `&amp;` 被错解成 `&`）——删除手动实体替换。Robolectric 测试 3 条新代码全过、旧基线 3/3 全败（精确复现 NPE、只剩末段、二次转义） |
@@ -181,6 +182,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-01 最新稳定包（由 `a02c26361` 构建）：versionName `3.27.010123`，versionCode `28326`，
-  文件名 `legado-ng-feature-release-3.27.010123-vc28326.apk`，
-  APK SHA-256 `AD6D7EC430F096F0945D823E9603458B2067DB4A626178490C749B54D99DEC65`。
+- 2027-01-01 最新稳定包（由 `57ab4d226` 构建）：versionName `3.27.010123`，versionCode `28328`，
+  文件名 `legado-ng-feature-release-3.27.010123-vc28328.apk`，
+  APK SHA-256 `5DCC90D66A0B7674468596C116D426FC6854D8AA45A5E4C431420C3723752128`。

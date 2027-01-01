@@ -263,9 +263,12 @@ class AnalyzeByJSoup(doc: Any) {
             }
 
             "html" -> {
-                elements.select("script").remove()
-                elements.select("style").remove()
-                val html = elements.outerHtml()
+                // Element.clone() 为深拷贝：在克隆节点上剥离 script/style，输出 HTML 与原先一致，
+                // 同时避免原地修改共享解析树导致后续规则（如同页面再取 script 属性/文本）查不到节点。
+                val clean = Elements(elements.map { it.clone() })
+                clean.select("script").remove()
+                clean.select("style").remove()
+                val html = clean.outerHtml()
                 if (html.isNotEmpty()) {
                     textS.add(html)
                 }

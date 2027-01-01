@@ -90,8 +90,8 @@ abstract class MobiBook(
     }
 
     fun getTextRecord(index: Int): ByteArray {
-        if (index < 0 && index >= palmdoc.numTextRecords) {
-            throw IndexOutOfBoundsException("Text record index out of bounds")
+        if (index < 0 || index >= palmdoc.numTextRecords) {
+            throw IndexOutOfBoundsException("Text record index out of bounds: $index")
         }
         var content = getRecord(index + 1).array()
         content = removeTrailingEntries(content)
@@ -103,59 +103,69 @@ abstract class MobiBook(
 
             private var index = -1
             private var bis: ByteArrayInputStream = emptyByteArrayInputStream
-            private var available = textRecordOffsets.last()
-            private var pos = 0
+            private var remainingBytes = textRecordOffsets.lastOrNull() ?: 0
+            private var position = 0
 
-            override fun read(): Int {
-                if (index >= palmdoc.numTextRecords) {
-                    return -1
-                }
-
-                if (bis.available() == 0) {
-                    if (++index >= palmdoc.numTextRecords) {
-                        return -1
-                    }
+            // 推进 bis 到下一个非空文本记录；没有更多记录时返回 false（空记录不能当 EOF 提前结束整本书）
+            private fun advanceToNonEmptyRecord(): Boolean {
+                while (bis.available() == 0) {
+                    if (index + 1 >= palmdoc.numTextRecords) return false
+                    index++
                     bis = getTextRecord(index).inputStream()
                 }
+                return true
+            }
 
+            override fun read(): Int {
+                if (remainingBytes <= 0 || !advanceToNonEmptyRecord()) return -1
                 val b = bis.read()
-
-                available--
-                pos++
-
+                if (b < 0) return -1
+                remainingBytes--
+                position++
                 return b
             }
 
-            override fun skip(n: Long): Long {
-                if (n == 0L) return 0L
-
-                val n1 = min(available, n.toInt())
-
-                if (n1 < bis.available()) {
-                    bis.skip(n1.toLong())
-
-                    available -= n1
-                    pos += n1
-
-                    return n1.toLong()
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (off < 0 || len < 0 || len > b.size - off) throw IndexOutOfBoundsException()
+                if (len == 0) return 0
+                if (remainingBytes <= 0) return -1
+                var total = 0
+                while (total < len && remainingBytes > 0) {
+                    if (!advanceToNonEmptyRecord()) break
+                    val chunk = minOf(len - total, remainingBytes, bis.available())
+                    val n = bis.read(b, off + total, chunk)
+                    if (n <= 0) break
+                    total += n
+                    remainingBytes -= n
+                    position += n
                 }
+                return if (total > 0) total else -1
+            }
 
-                val bIndex = textRecordOffsets.binarySearch(pos + n1)
-                index = abs(bIndex + 1)
-
-                bis = getTextRecord(index).inputStream()
-
-                val offset = textRecordOffsets.getOrNull(index - 1) ?: 0
-                bis.skip((pos + n1 - offset).toLong())
-
-                available -= n1
-                pos += n1
-
-                return n1.toLong()
+            override fun skip(n: Long): Long {
+                if (n <= 0L || remainingBytes <= 0) return 0L
+                // 原实现 n.toInt() 在 n>Int.MAX_VALUE 时溢出为负、二分查找索引 abs(bIndex+1) 在精确命中时差一，
+                // 这里按当前记录逐个跳过，边界精确且不跨记录错位
+                val targetSkip = minOf(remainingBytes.toLong(), n)
+                var left = targetSkip
+                while (left > 0L) {
+                    if (!advanceToNonEmptyRecord()) break
+                    val chunk = minOf(left, bis.available().toLong())
+                    val skipped = bis.skip(chunk)
+                    val actual = if (skipped > 0) skipped else {
+                        if (bis.read() < 0) 0L else 1L
+                    }
+                    if (actual <= 0L) break
+                    left -= actual
+                }
+                val done = targetSkip - left
+                position += done.toInt()
+                remainingBytes -= done.toInt()
+                return done
             }
 
             override fun available(): Int {
-                return available
+                return remainingBytes.coerceAtLeast(0)
             }
 
         }

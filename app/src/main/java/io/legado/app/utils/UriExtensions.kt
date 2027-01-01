@@ -317,7 +317,9 @@ fun Uri.toRequestBody(contentType: MediaType? = null): RequestBody {
         override fun contentType() = contentType
 
         override fun contentLength(): Long {
-            val length = uri.inputStream(appCtx).getOrThrow().available().toLong()
+            // 原先每次 contentLength() 新开流读 available() 后从不关闭——OkHttp 每次上传（含重试）都调
+            // contentLength() 导致持续泄漏文件描述符。用 use 确保立即关闭。
+            val length = uri.inputStream(appCtx).getOrThrow().use { input -> input.available().toLong() }
             return if (length > 0) length else -1
         }
 

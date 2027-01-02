@@ -156,12 +156,9 @@ fun Uri.writeBytes(
     byteArray: ByteArray
 ): Boolean {
     if (this.isContentScheme()) {
-        context.contentResolver.openOutputStream(this)?.let {
-            it.write(byteArray)
-            it.close()
-            return true
-        }
-        return false
+        val out = openTruncatingOutputStream(context, this) ?: return false
+        out.use { it.write(byteArray) }
+        return true
     } else {
         val path = RealPathUtil.getPath(context, this)
         if (path?.isNotEmpty() == true) {
@@ -170,6 +167,17 @@ fun Uri.writeBytes(
         }
     }
     return false
+}
+
+/** SAF 默认 "w" 模式不保证截断原文件，覆盖写较短数据会残留旧尾部；优先 "wt"，不支持时回退默认模式。 */
+private fun openTruncatingOutputStream(context: Context, uri: Uri): OutputStream? {
+    val resolver = context.contentResolver
+    try {
+        resolver.openOutputStream(uri, "wt")?.let { return it }
+    } catch (_: Exception) {
+        // 部分 DocumentsProvider 不支持 "wt" 模式，回退普通 "w" 模式
+    }
+    return resolver.openOutputStream(uri)
 }
 
 @Throws(Exception::class)
@@ -229,16 +237,17 @@ fun Uri.outputStream(context: Context): Result<OutputStream> {
             if (isContentScheme()) {
                 DocumentFile.fromSingleUri(context, uri)
                     ?: throw NoStackTraceException("未获取到文件")
-                return@runCatching context.contentResolver.openOutputStream(uri)!!
+                return@runCatching openTruncatingOutputStream(context, uri)
+                    ?: throw NoStackTraceException("无法打开输出流")
             } else {
                 val path = RealPathUtil.getPath(context, uri)
                     ?: throw NoStackTraceException("未获取到文件")
                 val file = File(path)
-                if (file.exists()) {
-                    return@runCatching FileOutputStream(file)
-                } else {
-                    throw NoStackTraceException("文件不存在")
+                // 输出流应可创建尚不存在的新目标文件；FileOutputStream 默认截断已存在文件
+                file.parentFile?.let { parent ->
+                    if (!parent.isDirectory) parent.mkdirs()
                 }
+                return@runCatching FileOutputStream(file)
             }
         } catch (e: Exception) {
             e.printOnDebug()

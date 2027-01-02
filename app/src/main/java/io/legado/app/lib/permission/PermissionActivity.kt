@@ -161,6 +161,13 @@ class PermissionActivity : AppCompatActivity() {
     }
 
     private fun onRequestPermissionFinish() {
+        intent.getStringArrayExtra(KEY_INPUT_PERMISSIONS).orEmpty().forEach {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(this, it) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                resetDenyCount(it)
+            }
+        }
         RequestPlugins.sRequestCallback?.onSettingActivityResult()
         finish()
     }
@@ -210,11 +217,14 @@ class PermissionActivity : AppCompatActivity() {
     ) {
         rationaleDialog?.dismiss()
         if (rationale.isNullOrEmpty()) {
+            // 静默 finish 也必须回报权限结果：否则 RequestManager 收不到回调导致后续权限请求永久不出队。
+            RequestPlugins.sRequestCallback?.onRequestPermissionsResult(permissions, IntArray(0))
             finish()
             return
         }
         permissions.forEach {
             if (getDenyCount(it) > 5) {
+                RequestPlugins.sRequestCallback?.onRequestPermissionsResult(permissions, IntArray(0))
                 finish()
                 return
             }

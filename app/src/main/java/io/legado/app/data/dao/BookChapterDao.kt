@@ -163,7 +163,4 @@ interface BookChapterDao {
 }
 
 /** 目录标题搜索统一转义 LIKE 通配符并去掉首尾空白，用户输入的 % _ \ 按字面匹配。 */
-internal fun escapeChapterSearchKey(key: String): String = key.trim()
-    .replace("\\", "\\\\")
-    .replace("%", "\\%")
-    .replace("_", "\\_")
+internal fun escapeChapterSearchKey(key: String): String = escapeSqlLike(key)

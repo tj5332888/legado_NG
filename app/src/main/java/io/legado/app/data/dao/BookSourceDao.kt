@@ -29,35 +29,42 @@ interface BookSourceDao {
     @Query(
         """select bp.*
         from book_sources b join book_sources_part bp on b.bookSourceUrl = bp.bookSourceUrl 
-        where b.bookSourceName like '%' || :searchKey || '%'
-        or b.bookSourceGroup like '%' || :searchKey || '%'
-        or b.bookSourceUrl like '%' || :searchKey || '%'
-        or b.bookSourceComment like '%' || :searchKey || '%' 
+        where b.bookSourceName like '%' || :searchKey || '%' escape '\'
+        or b.bookSourceGroup like '%' || :searchKey || '%' escape '\'
+        or b.bookSourceUrl like '%' || :searchKey || '%' escape '\'
+        or b.bookSourceComment like '%' || :searchKey || '%' escape '\'
         order by b.customOrder asc"""
     )
-    fun flowSearch(searchKey: String): Flow<List<BookSourcePart>>
+    fun flowSearchByKey(searchKey: String): Flow<List<BookSourcePart>>
+
+    fun flowSearch(searchKey: String): Flow<List<BookSourcePart>> = flowSearchByKey(escapeSqlLike(searchKey))
 
     @Query(
         """select * from book_sources 
-        where bookSourceName like '%' || :searchKey || '%'
-        or bookSourceGroup like '%' || :searchKey || '%'
-        or bookSourceUrl like '%' || :searchKey || '%'
-        or bookSourceComment like '%' || :searchKey || '%' 
+        where bookSourceName like '%' || :searchKey || '%' escape '\'
+        or bookSourceGroup like '%' || :searchKey || '%' escape '\'
+        or bookSourceUrl like '%' || :searchKey || '%' escape '\'
+        or bookSourceComment like '%' || :searchKey || '%' escape '\'
         order by customOrder asc"""
     )
-    fun search(searchKey: String): List<BookSource>
+    fun searchByKey(searchKey: String): List<BookSource>
+
+    fun search(searchKey: String): List<BookSource> = searchByKey(escapeSqlLike(searchKey))
 
     @Query(
         """select bp.*
         from book_sources b join book_sources_part bp on b.bookSourceUrl = bp.bookSourceUrl 
         where b.enabled = 1 
-        and (b.bookSourceName like '%' || :searchKey || '%' 
-        or b.bookSourceGroup like '%' || :searchKey || '%' 
-        or b.bookSourceUrl like '%' || :searchKey || '%'  
-        or b.bookSourceComment like '%' || :searchKey || '%')
+        and (b.bookSourceName like '%' || :searchKey || '%' escape '\'
+        or b.bookSourceGroup like '%' || :searchKey || '%' escape '\'
+        or b.bookSourceUrl like '%' || :searchKey || '%' escape '\'
+        or b.bookSourceComment like '%' || :searchKey || '%' escape '\')
         order by b.customOrder asc"""
     )
-    fun flowSearchEnabled(searchKey: String): Flow<List<BookSourcePart>>
+    fun flowSearchEnabledByKey(searchKey: String): Flow<List<BookSourcePart>>
+
+    fun flowSearchEnabled(searchKey: String): Flow<List<BookSourcePart>> =
+        flowSearchEnabledByKey(escapeSqlLike(searchKey))
 
     @Query(
         """select * from book_sources_part 

@@ -97,8 +97,10 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE (`group` & :group) != 0")
     fun flowByUserGroup(group: Long): Flow<List<Book>>
 
-    @Query("SELECT * FROM books WHERE name like '%'||:key||'%' or author like '%'||:key||'%'")
-    fun flowSearch(key: String): Flow<List<Book>>
+    @Query("SELECT * FROM books WHERE name like '%'||:key||'%' escape '\\' or author like '%'||:key||'%' escape '\\'")
+    fun flowSearchByKey(key: String): Flow<List<Book>>
+
+    fun flowSearch(key: String): Flow<List<Book>> = flowSearchByKey(escapeSqlLike(key))
 
     @Query("SELECT * FROM books WHERE (`group` & :group) != 0")
     fun getBooksByGroup(group: Long): List<Book>

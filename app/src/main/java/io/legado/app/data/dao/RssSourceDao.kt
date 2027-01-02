@@ -35,13 +35,15 @@ interface RssSourceDao {
 
     @Query(
         """SELECT * FROM rssSources
-        where sourceName like '%' || :key || '%' 
-        or sourceUrl like '%' || :key || '%' 
-        or sourceGroup like '%' || :key || '%'
-        or sourceComment like '%' || :key || '%'
+        where sourceName like '%' || :key || '%' escape '\'
+        or sourceUrl like '%' || :key || '%' escape '\'
+        or sourceGroup like '%' || :key || '%' escape '\'
+        or sourceComment like '%' || :key || '%' escape '\'
         order by customOrder"""
     )
-    fun flowSearch(key: String): Flow<List<RssSource>>
+    fun flowSearchByKey(key: String): Flow<List<RssSource>>
+
+    fun flowSearch(key: String): Flow<List<RssSource>> = flowSearchByKey(escapeSqlLike(key))
 
     @Query(
         """SELECT * FROM rssSources 
@@ -68,13 +70,15 @@ interface RssSourceDao {
     @Query(
         """SELECT * FROM rssSources 
         where enabled = 1 
-        and (sourceName like '%' || :searchKey || '%' 
-            or sourceGroup like '%' || :searchKey || '%' 
-            or sourceUrl like '%' || :searchKey || '%'
-            or sourceComment like '%' || :searchKey || '%') 
+        and (sourceName like '%' || :searchKey || '%' escape '\'
+            or sourceGroup like '%' || :searchKey || '%' escape '\'
+            or sourceUrl like '%' || :searchKey || '%' escape '\'
+            or sourceComment like '%' || :searchKey || '%' escape '\')
         order by customOrder"""
     )
-    fun flowEnabled(searchKey: String): Flow<List<RssSource>>
+    fun flowEnabledByKey(searchKey: String): Flow<List<RssSource>>
+
+    fun flowEnabled(searchKey: String): Flow<List<RssSource>> = flowEnabledByKey(escapeSqlLike(searchKey))
 
     @Query(
         """SELECT * FROM rssSources 

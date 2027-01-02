@@ -42,11 +42,13 @@ interface ReadRecordDao {
         """
         select bookName, sum(readTime) as readTime, max(lastRead) as lastRead 
         from readRecord 
-        where bookName like '%' || :searchKey || '%'
+        where bookName like '%' || :searchKey || '%' escape '\'
         group by bookName 
         order by bookName collate localized"""
     )
-    fun search(searchKey: String): List<ReadRecordShow>
+    fun searchByKey(searchKey: String): List<ReadRecordShow>
+
+    fun search(searchKey: String): List<ReadRecordShow> = searchByKey(escapeSqlLike(searchKey))
 
     @Query("select sum(readTime) from readRecord where bookName = :bookName")
     fun getReadTime(bookName: String): Long?

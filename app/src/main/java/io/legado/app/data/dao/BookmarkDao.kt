@@ -86,7 +86,4 @@ interface BookmarkDao {
 }
 
 /** 书签关键词统一去掉首尾空白并转义 LIKE 通配符，使 % _ \ 按字面搜索且不跨书泄漏。 */
-internal fun escapeBookmarkSearchKey(key: String): String = key.trim()
-    .replace("\\", "\\\\")
-    .replace("%", "\\%")
-    .replace("_", "\\_")
+internal fun escapeBookmarkSearchKey(key: String): String = escapeSqlLike(key)

@@ -17,8 +17,10 @@ interface SearchKeywordDao {
     @Query("SELECT * FROM search_keywords ORDER BY lastUseTime DESC")
     fun flowByTime(): Flow<List<SearchKeyword>>
 
-    @Query("SELECT * FROM search_keywords where word like '%'||:key||'%' ORDER BY usage DESC")
-    fun flowSearch(key: String): Flow<List<SearchKeyword>>
+    @Query("SELECT * FROM search_keywords where word like '%'||:key||'%' escape '\\' ORDER BY usage DESC")
+    fun flowSearchByKey(key: String): Flow<List<SearchKeyword>>
+
+    fun flowSearch(key: String): Flow<List<SearchKeyword>> = flowSearchByKey(escapeSqlLike(key))
 
     @Query("select * from search_keywords where word = :key")
     fun get(key: String): SearchKeyword?

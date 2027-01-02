@@ -97,6 +97,8 @@ object CacheManager {
         memoryLruCache.snapshot().keys.forEach { key ->
             if (prefixes.any(key::startsWith)) {
                 memoryLruCache.remove(key)
+                // 与 deleteMemory 保持一致：同时清掉 TTL 记录，避免按前缀清理书源缓存时长期残留死键
+                memoryDeadlines.remove(key)
             }
         }
     }

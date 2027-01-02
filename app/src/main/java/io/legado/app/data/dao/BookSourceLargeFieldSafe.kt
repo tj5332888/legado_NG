@@ -93,3 +93,22 @@ private fun readLargeTextColumnChunked(dao: BookSourceDao, key: String, column: 
     }
     return bytes.toString("UTF-8")
 }
+
+/** 全量/启用书源列表在含超大行时直读会抛 SQLiteBlobTooBigException：按轻量 allPart 键序保留直读结果并分块补齐缺失行。 */
+internal fun readBookSourceListSafely(
+    dao: BookSourceDao,
+    enabledOnly: Boolean,
+    direct: () -> List<BookSource>,
+): List<BookSource> {
+    val directList = runCatching(direct).getOrNull()
+    val keys = dao.allPart.asSequence()
+        .filter { !enabledOnly || it.enabled }
+        .map { it.bookSourceUrl }
+        .toList()
+    if (directList != null && directList.size == keys.size) return directList
+    val directMap = HashMap<String, BookSource>()
+    directList.orEmpty().forEach { item ->
+        if (!directMap.containsKey(item.bookSourceUrl)) directMap[item.bookSourceUrl] = item
+    }
+    return keys.mapNotNull { key -> directMap[key] ?: readBookSourceChunked(dao, key) }
+}

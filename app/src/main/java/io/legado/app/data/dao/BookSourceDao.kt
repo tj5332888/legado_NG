@@ -191,7 +191,13 @@ interface BookSourceDao {
     fun getEnabledByType(type: Int): List<BookSource>
 
     @Query("select * from book_sources where enabled = 1 and bookSourceUrl = :baseUrl")
-    fun getBookSourceAddBook(baseUrl: String): BookSource?
+    fun getBookSourceAddBookDirect(baseUrl: String): BookSource?
+
+    @Transaction
+    fun getBookSourceAddBook(baseUrl: String): BookSource? {
+        runCatching { getBookSourceAddBookDirect(baseUrl) }.getOrNull()?.let { return it }
+        return readBookSourceChunked(this, baseUrl)?.takeIf { it.enabled }
+    }
 
     @get:Query(
         """select bp.* 
@@ -207,13 +213,19 @@ interface BookSourceDao {
     val noGroup: List<BookSource>
 
     @get:Query("select * from book_sources order by customOrder asc")
+    val allDirect: List<BookSource>
+
     val all: List<BookSource>
+        get() = readBookSourceListSafely(this, enabledOnly = false) { allDirect }
 
     @get:Query("select * from book_sources_part order by customOrder asc")
     val allPart: List<BookSourcePart>
 
     @get:Query("select * from book_sources where enabled = 1 order by customOrder")
+    val allEnabledDirect: List<BookSource>
+
     val allEnabled: List<BookSource>
+        get() = readBookSourceListSafely(this, enabledOnly = true) { allEnabledDirect }
 
     @get:Query("select * from book_sources_part where enabled = 1 order by customOrder asc")
     val allEnabledPart: List<BookSourcePart>

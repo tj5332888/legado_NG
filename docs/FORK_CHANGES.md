@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `ff231917a` | 修复 AI 正文净化结果覆盖写盘静默失败但内存缓存先行更新，导致缓存淘汰/重启后新批次回退丢失（原预存红测 `AiPurifyStoreTest`：追加第二批并淘汰 LruCache 后 `latest` 读盘只剩第一批 id）：`AiPurifyStore.write` 原用 `AtomicFile` 后无条件 `books.put`——而 API 35 `AtomicFile` 的 `.new`→目标 `renameTo` 失败只打日志不抛错（Windows 不可覆盖已有文件），第一次 append 落盘、第二次覆盖静默失败但缓存已推进。改为写后用 `persistedBytesEqual` 直接读目标基础文件做逐字节落盘校验，不一致时用同目录临时文件 `renameTo` 或流覆盖兜底并清理残留 `.new`，最终再验不过抛 `IOException`，**落盘确认通过才更新内存缓存**（纯 `java.io` 兼容 minSdk 21）。仅改生产文件，`AiPurifyStoreTest` + 4 个相关测试类共 582 条新代码 582/582 全过、基线精确失败 1 条 |
 | `f9202202e` | 修复阅读页插图「覆盖替换静默保留旧图」与「删除按钮点了没反应」（排查原红测 `ReaderSceneIllustrationsTest` HEAD 7 条中 3 条失败，仅改生产代码）：① `readImage` 用 `decodeFile` 按路径解码图片头保留原生句柄/mmap，`remove` 前 `checkedFile` 刚校验完同文件 id 就 `delete()`，句柄未释放导致删除失败——改为 `.use` 流上 `decodeStream` 读完即关；② `writeImage` 用 `AtomicFile` 写完直接信任并 `setLastModified(+1)`，但 API 35 `AtomicFile` 的 `.new`→目标改名 `renameTo` 失败时只打日志不抛异常（Windows 不能覆盖已有文件），残留 `.image.new` 而旧文件字节未变、mtime 却被改成新值，返回「新 id 旧内容」假成功——加落盘内容逐字节校验，未替换成功时用源文件流复制覆盖并清理 `.new`，再校验不一致抛错（Android POSIX 原子改名正常路径不触发兜底）。`ReaderSceneIllustrationsTest` 7/7 全过、基线精确失败 3 条；相邻 8 个 Scene 测试类 48 条全过 |
 | `1afcc7d3c` | 修复 `ContentPositionMap.map` 对输出为空的纯删除区间边界反向映射方向颠倒（既有红测 `EpubEditProvenanceTest` 2/2 在 HEAD 失败，`expected 5 was 0`/`expected 26 was 29`）：原对 `start(candidate) == end(candidate)` 一律 `BEFORE->targetStart / AFTER->targetEnd`——这只适合输入为空的插入；对 `slice` 前后缀裁剪/中段删空产生的输出空区间，反向映射在保留正文起点把位置落到被删前缀之前（0）、在保留正文末尾落到被删后缀之后（源末尾），把被删标题或尾部空白包进源区间。改为输出长度为零时返回 `BEFORE -> targetEnd`（删除段之后）、`AFTER -> targetStart`（删除段之前），正向映射起止同值不变、插入逻辑不变。新增 `ContentPositionMapDeletionBoundaryTest` 2 条 + 原红测 2 条新代码 4/4 全过、基线 4/4 全败；8 个引用 `ContentPositionMap` 的测试类共 616 条新代码 616/616 全过（含 `AiPurifyEditsTest` 574 条） |
 | `e6c7366d5` | 修复 MCP 文本清洗器无 `alt` 内嵌图片输出 `[图片]` 占位符而非彻底剥除 base64 负载（`data.*`/`web.*` 既有测试扫描发现 `McpTextSanitizerTest.removesEmbeddedImagePayloadAndKeepsText` 在 HEAD 稳定失败）：原第一段正则 `embeddedImageTag` 用 `imageTagBody`（`"[^"]*"` 引号分支只吃整段到闭合引号）去跨属性找 `data:image/`——而 `data:image/` 就在 `src` 引号内部，第一段对标准 `<img src="data:image/...">` **永远匹配不到**！带 `alt` 的内嵌图落第二段返回 `alt` 碰巧掩盖失效，无 `alt` 时落第二段返回 `[图片]`。改为单趟遍历 `<img>` 标签并在标签内用属性正则取 `src` 值判 `data:image/` 前缀：内嵌图返回 `alt.orEmpty()`（无 alt 返回空串彻底剥除），普通图返回 `alt ?: "[图片]"`，顺带免去对 2 万字 base64 二次跑正则。纯 JUnit 新代码 5/5 全过、基线精确失败 1 条；未改测试文件 |
@@ -225,6 +226,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `f9202202e` 构建）：versionName `3.27.010212`，versionCode `28414`，
-  文件名 `legado-ng-feature-release-3.27.010212-vc28414.apk`，
-  APK SHA-256 `21CD8470CE4CD7C7F75C039061D3AD0769073DE5FBA0C4CA7FF75EB427853301`。
+- 2027-01-02 最新稳定包（由 `ff231917a` 构建）：versionName `3.27.010212`，versionCode `28416`，
+  文件名 `legado-ng-feature-release-3.27.010212-vc28416.apk`，
+  APK SHA-256 `7E31C3DC1DBBB438B38CEB88918A749DF3DF89D8765BDC283ED2970A1E3203DC`。

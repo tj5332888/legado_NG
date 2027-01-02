@@ -44,9 +44,10 @@ class AnalyzeByJSonPath(json: Any) {
                 try {
                     val ob = ctx.read<Any>(rule)
                     result = if (ob is List<*>) {
-                        ob.joinToString("\n")
+                        // 跳过 JSON null 元素：不能把 null 拼成字面量 "null"，也不能因空值中断列表解析
+                        ob.mapNotNull { it?.toString() }.joinToString("\n")
                     } else {
-                        ob.toString()
+                        ob?.toString().orEmpty()
                     }
                 } catch (e: Exception) {
                     e.printOnDebug()
@@ -81,8 +82,11 @@ class AnalyzeByJSonPath(json: Any) {
                 try {
                     val obj = ctx.read<Any>(rule)
                     if (obj is List<*>) {
-                        for (o in obj) result.add(o.toString())
-                    } else {
+                        // o 为 JSON null 时 Any?.toString() 会返回字面量 "null" 混入列表结果，应直接跳过
+                        for (o in obj) {
+                            if (o != null) result.add(o.toString())
+                        }
+                    } else if (obj != null) {
                         result.add(obj.toString())
                     }
                 } catch (e: Exception) {

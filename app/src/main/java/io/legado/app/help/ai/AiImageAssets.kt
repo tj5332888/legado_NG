@@ -70,7 +70,8 @@ internal object AiImageAssets {
                 }
             }
             val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(target.path, size)
+            // 流式读头随用随关，确保格式/尺寸校验拒绝后 target.delete() 能真正删掉暂存文件。
+            target.inputStream().buffered().use { input -> BitmapFactory.decodeStream(input, null, size) }
             if (target.imageMimeType() == null || size.outWidth <= 0 || size.outHeight <= 0 ||
                 size.outWidth.toLong() * size.outHeight > 40_000_000
             ) {

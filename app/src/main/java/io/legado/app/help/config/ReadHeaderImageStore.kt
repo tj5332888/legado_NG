@@ -51,7 +51,8 @@ internal object ReadHeaderImageStore {
     fun inspect(file: File): Image {
         require(file.isFile && file.length() in 1..MAX_BYTES) { "图片为空或超过32MB" }
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, options)
+        // 用随用随关的输入流读图片头，避免按路径 decodeFile 保留原生句柄导致安装改名或清理失败。
+        file.inputStream().buffered().use { input -> BitmapFactory.decodeStream(input, null, options) }
         require(options.outMimeType in setOf("image/png", "image/webp", "image/jpeg")) {
             "请选择PNG、WebP或JPG图片"
         }

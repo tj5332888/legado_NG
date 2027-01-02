@@ -43,10 +43,21 @@ public class UmdReader {
             short segType = reader.readShortLe();
             byte segFlag = reader.readByte();
             short len = (short) (reader.readUint8() - 5);
+            if (len < 0) {
+                throw new IOException("Invalid UMD section length: " + len);
+            }
 
             System.out.println("块标识:" + segType);
             //short length1 = reader.readByte();
+            long sectionStartOffset = reader.getOffset();
             readSection(segType, segFlag, len, reader, umdHeader);
+            // 部分主节按固定字节数读取，声明长度与实际消费不一致时按声明补齐对齐，避免后续块头错位
+            long sectionConsumed = reader.getOffset() - sectionStartOffset;
+            if (sectionConsumed < len) {
+                reader.skip((int) (len - sectionConsumed));
+            } else if (sectionConsumed > len) {
+                throw new IOException("UMD section payload overrun: declared " + len + " consumed " + sectionConsumed);
+            }
 
             if ((int) segType == 241 || (int) segType == 10) {
                 segType = num1;

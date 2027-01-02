@@ -75,13 +75,31 @@ public class StreamReader {
         return (byte) b;
     }
 
+    private static final int MAX_SINGLE_READ_BYTES = 64 * 1024 * 1024;
+
     public byte[] readBytes(int len) throws IOException {
         if (len < 0) {
             throw new IllegalArgumentException("Length must >= 0: " + len);
         }
-        byte[] b = new byte[len];
-        readFully(b, 0, len);
-        return b;
+        // 畸形 UMD 可在 32 位节长字段里声明 GB 级长度：若先 new byte[len] 小文件也会 OOM 闪退。
+        // 先做上限保护，再按固定小块读入，流提前结束抛 EOFException 且 offset 只累计真实字节。
+        if (len > MAX_SINGLE_READ_BYTES) {
+            throw new IOException("UMD declared section size exceeds safe limit: " + len);
+        }
+        if (len == 0) {
+            return new byte[0];
+        }
+        int chunkSize = Math.min(len, 8192);
+        byte[] chunk = new byte[chunkSize];
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(chunkSize);
+        int remaining = len;
+        while (remaining > 0) {
+            int n = Math.min(remaining, chunkSize);
+            readFully(chunk, 0, n);
+            out.write(chunk, 0, n);
+            remaining -= n;
+        }
+        return out.toByteArray();
     }
 
     public String readHex(int len) throws IOException {

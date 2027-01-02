@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `c6a31a7dc` | 修复 SAF/Uri 覆盖写较短内容残留旧文件尾部字节、以及 `file://` 输出流拒绝创建尚不存在的新文件（静态审计无测试引用的 `UriExtensions`）：① `Uri.writeBytes(context, bytes)` 与 `Uri.outputStream` 的 `content://` 分支用默认 `"w"` 模式 `openOutputStream`（SAF `"w"` 不保证截断），被统一导出保存 `ActivityResultContracts.Result.save`、`DocumentFile.writeBytes` 直接调用——模拟 SAF Provider 基线实测原 40 字节文件写入 1 个「新」字后变成 `新34567890...` 残留尾部；且 `writeBytes` 手写 `close()` 在写异常时漏关流。改为优先 `"wt"` 截断模式（不支持抛错时回退默认模式）并用 `.use` 关流。② `Uri.outputStream` 的 `file://` 分支要求文件已存在否则抛「文件不存在」（`ReadStyleDialog.kt:1968` 导出样式所选新文件名导出失败），改为先建父目录再 `FileOutputStream` 新建/截断。新测试 `UriTruncatingWriteTest` 2 条新代码 2/2 全过、基线 2 条全败 |
 | `ac13a9075` | 修复发现分类/订阅排序规则多余分隔符产生空白分类项、分隔符两侧空格污染标题与 URL（审计无直接测试的 `exploreKinds`/`sortUrls`）：非 JSON 发现串尾部/头部多写 `&&` 或 JS 脚本返回空串时会切出空片段并构造 `ExploreKind("", null)`（`renderRole` 为 PASSIVE 仍参与列表渲染，多出空白胶囊并导致分类索引/MCP `category_index` 偏移）；`玄幻 :: url` 写法产生首尾带空格的标题与 URL（标题刷新匹配错位、URL 带空格）；`split("::")[1]` 还会截断 URL 内的后续 `::`。改为跳过 trim 后为空的片段、按首个 `::` 分割并对 title/url 各自 `trim()`；`sortUrls` 的 name/url 同步 trim。新测试 2 条 + 既有分类测试 25 条新代码 27/27 全过，基线精确失败新 2 条 |
 | `eec87923c` | 修复 JSONPath 规则提取含 `null` 元素的 JSON 数组时把字面量字符串 `"null"` 混进书源结果列表（静态审计无专属测试的 `AnalyzeByJSonPath`）：`getStringList` 遍历 `List<*>` 星投影元素（Kotlin `Any?`）调 `o.toString()` 走可空扩展把 JSON `null` 转成字符串 `"null"`（基线实测返回 `[甲, null, 丙, 2]`）；`getString` 的 `joinToString` 同样拼出 `null` 行；标量 null 走 NPE catch 路径。改为列表分支统一跳过 `null` 元素继续解析，标量 null 用安全可空调用直接得空串/空列表，普通标量与数组行为不变。新增 Robolectric `AnalyzeByJSonPathNullListTest` 新代码通过、基线精确失败 |
 | `06b025bbf` | 优化「打开书籍 / 关闭合书归架」过渡（用户纠正方向不要翻页特效）：新增 3 种开/关书样式——帷幕拉开 `CURTAIN`（封面左右两半向两侧收拢露出中间正文，带内折阴影与暖光缝）、光韵绽放 `BLOOM`（暖金径向光晕与扩散光环消融进阅读页）、丝滑缩放 `SILK`（原位平滑放大 + 柔和投影 + 交叉淡入）；独立关书方式 `closeStyle`（默认跟随开书方式，也可单独选任意样式）及独立关书时长与样式渲染器，设置面板「返回时合书归架」开启后显示「关书方式」下拉；**修复关书设置冻结 bug**——原先只在开书时 `close=true` 才保留归架目标且冻结开书时的配置快照，改为开书始终保留目标、退出时实时读取最新 `enabled && close` 与关书样式/速度。测试顺带抓出并修正自定义渲染 Paint alpha/style 未复位的两次绘制状态污染 |
@@ -234,6 +235,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `ac13a9075` 构建）：versionName `3.27.010215`，versionCode `28433`，
-  文件名 `legado-ng-feature-release-3.27.010215-vc28433.apk`，
-  APK SHA-256 `F0242E6DE3E9E2350D8A1849F36945CE0E1C22F2A0EDD06B2C3D2A9A1E83D0C2`。
+- 2027-01-02 最新稳定包（由 `c6a31a7dc` 构建）：versionName `3.27.010215`，versionCode `28435`，
+  文件名 `legado-ng-feature-release-3.27.010215-vc28435.apk`，
+  APK SHA-256 `AC0609D5641EF35DA92568684A756FC31486434477763540DC7702B5E23AC44F`。

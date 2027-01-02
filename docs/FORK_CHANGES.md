@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `eec87923c` | 修复 JSONPath 规则提取含 `null` 元素的 JSON 数组时把字面量字符串 `"null"` 混进书源结果列表（静态审计无专属测试的 `AnalyzeByJSonPath`）：`getStringList` 遍历 `List<*>` 星投影元素（Kotlin `Any?`）调 `o.toString()` 走可空扩展把 JSON `null` 转成字符串 `"null"`（基线实测返回 `[甲, null, 丙, 2]`）；`getString` 的 `joinToString` 同样拼出 `null` 行；标量 null 走 NPE catch 路径。改为列表分支统一跳过 `null` 元素继续解析，标量 null 用安全可空调用直接得空串/空列表，普通标量与数组行为不变。新增 Robolectric `AnalyzeByJSonPathNullListTest` 新代码通过、基线精确失败 |
 | `06b025bbf` | 优化「打开书籍 / 关闭合书归架」过渡（用户纠正方向不要翻页特效）：新增 3 种开/关书样式——帷幕拉开 `CURTAIN`（封面左右两半向两侧收拢露出中间正文，带内折阴影与暖光缝）、光韵绽放 `BLOOM`（暖金径向光晕与扩散光环消融进阅读页）、丝滑缩放 `SILK`（原位平滑放大 + 柔和投影 + 交叉淡入）；独立关书方式 `closeStyle`（默认跟随开书方式，也可单独选任意样式）及独立关书时长与样式渲染器，设置面板「返回时合书归架」开启后显示「关书方式」下拉；**修复关书设置冻结 bug**——原先只在开书时 `close=true` 才保留归架目标且冻结开书时的配置快照，改为开书始终保留目标、退出时实时读取最新 `enabled && close` 与关书样式/速度。测试顺带抓出并修正自定义渲染 Paint alpha/style 未复位的两次绘制状态污染 |
 | `a176fff71` | 按用户反馈「不要翻页特效」撤回上一轮 `02526fd10` 新增的 6 种翻页特效（git revert 干净撤销枚举、着色器、Canvas、粒子层、预览图与文案），恢复原有 6 种翻页特效不变 |
 | `7fe5c255a` | 修复全局正文清洗器 `HtmlFormatter` 标签正则 `[^>]*` 不支持引号内含 `>` 导致防盗章属性残片混入正文及图片漏转绝对地址（静态审计发现，非预存测试）：遇到 `<p data-x="3>2">` 或 `<span title='a>b'>` 时正则在引号内第一个 `>` 提前闭合，基线实测正文混入 `2">`、`b'>` 碎片；`<img data-x="a>b" src="cover.jpg">` 则匹配不到 `formatImagePattern` 导致相对 `src` 没转绝对地址。改用引号感知标签体 `TAG_BODY = (?:[^>"']|"[^"]*"|'[^']*')*` 替换 `wrapHtmlRegex`/`notImgHtmlRegex`/`otherHtmlRegex` 与 `formatImagePattern` 的属性通配段（加 `(?=[\s/>])` 标签名边界兼容自闭合），捕获组与标签列表规则不变。新纯 JUnit `HtmlFormatterQuotedAttrTest` 2 条 + 既有 5 条新代码 7/7 全过、基线新 2 条失败；间接回归 5 个测试类 29 条全过 |
@@ -232,6 +233,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `06b025bbf` 构建）：versionName `3.27.010214`，versionCode `28429`，
-  文件名 `legado-ng-feature-release-3.27.010214-vc28429.apk`，
-  APK SHA-256 `5D8CF61C61AABF6E97CBCAF0DA021420E5BC1DAB1B262CD38F60764B24CA3739`。
+- 2027-01-02 最新稳定包（由 `eec87923c` 构建）：versionName `3.27.010215`，versionCode `28431`，
+  文件名 `legado-ng-feature-release-3.27.010215-vc28431.apk`，
+  APK SHA-256 `424C92100E07A13C2B5F9658B952D3B02B542ACA0E48ECA1B13482A0E4D8AAD3`。

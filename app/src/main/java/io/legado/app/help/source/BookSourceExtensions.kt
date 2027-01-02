@@ -104,8 +104,22 @@ suspend fun BookSource.exploreKinds(): List<ExploreKind> {
                     }
                 } else {
                     ruleStr.split("(&&|\n)+".toRegex()).forEach { kindStr ->
-                        val kindCfg = kindStr.split("::")
-                        kinds.add(ExploreKind(kindCfg.first(), kindCfg.getOrNull(1)))
+                        // 跳过 &&/换行产生的空白片段（含 JS 返回空串、首尾多余分隔符），不生成空白占位分类
+                        val trimmed = kindStr.trim()
+                        if (trimmed.isEmpty()) return@forEach
+                        // 只按第一个 :: 分割并去除两侧空白，保留 URL 内后续 ::（如 IPv6/参数）
+                        val sep = trimmed.indexOf("::")
+                        val title: String
+                        val url: String?
+                        if (sep < 0) {
+                            title = trimmed
+                            url = null
+                        } else {
+                            title = trimmed.substring(0, sep).trim()
+                            url = trimmed.substring(sep + 2).trim().takeIf { it.isNotEmpty() }
+                        }
+                        if (title.isEmpty() && url == null) return@forEach
+                        kinds.add(ExploreKind(title, url))
                     }
                 }
             }.onFailure {

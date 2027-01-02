@@ -37,8 +37,8 @@ suspend fun RssSource.sortUrls(): List<Pair<String, String>> {
                     }
                 }
                 str?.split("(&&|\n)+".toRegex())?.forEach { sort ->
-                    val name = sort.substringBefore("::")
-                    val url = sort.substringAfter("::", "")
+                    val name = sort.substringBefore("::").trim()
+                    val url = sort.substringAfter("::", "").trim()
                     if (url.isNotEmpty()) {
                         add(Pair(name, url))
                     }

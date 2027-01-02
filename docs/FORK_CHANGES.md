@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `5e0422143` | 修复图片缓存头部校验 `getCachedBookImage(file)` 用 `BitmapFactory.decodeFile` 持有文件句柄导致缓存写盘失败（既有测试扫描发现 `MangaImageLoaderTest` 在 HEAD 稳定失败，探针抓到 `BookHelp.kt:399` 抛 `IOException: 无法保存图片缓存`）：`writeImageForCache` 把临时图片写入后先调 `getCachedBookImage(temporary)` 校验再 `renameTo(file)`——`decodeFile` 按路径解码在原生 Skia 路径解码实现下保留文件句柄/mmap，导致临时文件两次改名全败；`loadMangaImageFile` 又 catch 后容错回退返回 Glide 内置缓存文件，结果书图目标缓存根本没保存。将头部校验改为 `file.inputStream().buffered().use { BitmapFactory.decodeStream(it, null, bounds) }`（Java 流随用随关、不持有路径句柄，`inJustDecodeBounds=true` 仍只读头不分配像素），保留原子 rename 主路径不变。Robolectric NATIVE 图形下新测试 2 条 + 原红测 `MangaImageLoaderTest` 全过、基线 3 条全败 |
 | `0ad82142d` | 给共享 `INITIAL_GSON`（`GSON`/`GSONStrict` 均派生自它）注册 ISO-8601 `LocalDate` TypeAdapter，修复 `Book.ReadConfig.startDate` 经 Room `Book.Converters` 序列化抛 `JsonIOException`（上轮记录的既有红测 `CacheBookQueueTest.consecutiveShelfRefreshesDownloadOnlyNewChapters` 的真正根因）：Gson 为 `ReadConfig` 建反射适配器时对 `LocalDate` 字段调 `getAdapter(LocalDate)` 反射访问 JDK `java.base` 未开放的私有字段 `year`（强封装下**即便 `startDate` 为 null 也在构建字段绑定时失败**），导致第 2 轮目录发布/`bookDao.update` 抛异常被 `.onFailure` 吞掉、章节表不更新且新章不预下载（基线探针打印异常栈精确定位到 `Book.kt:497`）。适配器写 `value.toString()`（如 `"2027-01-02"`，与 `Md3BackupCompatibility` 的 `LocalDate.parse` 约定一致）、读 `LocalDate.parse` 安全解析。新转换器测试 2 条 + `CacheBookQueueTest` **28/28** 共 30 条新代码全过（`verifyNgDesignSystem` 通过），基线 3 条失败 |
 | `c29001851` | 修复 `HtmlFormatter` 末尾裁剪正则漏匹配全角空格导致格式化正文/书籍简介末尾残留多余 `\n　　`（既有测试包扫描发现 `EpubNativeCoordinatesTest.chapterHeadingImageAndDelayedIndentKeepTheirCoordinates` 在干净 HEAD 确定性失败）：`indent1Regex` 把块标签闭合产生的换行替换成 `\n　　`（含 U+3000 全角空格），而末尾 `lastRegex` 写的是 `[\n\s]+$`——Java 正则默认 `\s` 不含 U+3000，末字符是全角空格时正则无法命中结尾，尾部换行缩进被原样保留。改为 `[\n\s\u3000]+$`（经 `trace.regex` 正常同步位置映射）。新代码 `EpubNativeCoordinatesTest` 6 条 + 既有 `HtmlFormatterTest` 2 条共 8 条全过（`verifyNgDesignSystem` 通过），基线精确失败 1 条既有用例；未改测试文件 |
 | `9a01d056e` | 修复 EPUB3 导航项含空 `<a>` 与文字 `<span>` 时目录标题读为空串（跑 `lib.*`/`model.analyzeRule.*`/`model.localBook.*` 既有回归 125 个测试抓到**既有测试 `NcxReadNavLabelTest.v3BlankAnchorFallsBackToSpan` 在干净 HEAD 基线上已失败**，不在已知失败名单内）：`NCXDocumentV3.readNavLabel` 找到直接子 `<a>` 后若其文本为空未返回，接着却用 `if (labelElement == null)` 判断要不要找 `<span>`——`labelElement` 还是非 null 的空 `<a>`，永远跳过带文字的 `<span>`，最后返回空 `<a>` 文本。改为先判直接子 `<a>` 非空文本返回、再判直接子 `<span>` 非空文本返回，再走原后代兜底与空串保护。新代码含既有测试 6 条与相关回归共 10 条全过（`verifyNgDesignSystem` 通过），基线精确失败那 1 条既有用例；未改任何测试文件 |
@@ -221,6 +222,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `0ad82142d` 构建）：versionName `3.27.010210`，versionCode `28406`，
-  文件名 `legado-ng-feature-release-3.27.010210-vc28406.apk`，
-  APK SHA-256 `80F93E7C2AAAFCF928A84835789186D3144B3D9E3A21050A473D3EBCDE8210E1`。
+- 2027-01-02 最新稳定包（由 `5e0422143` 构建）：versionName `3.27.010210`，versionCode `28408`，
+  文件名 `legado-ng-feature-release-3.27.010210-vc28408.apk`，
+  APK SHA-256 `97C141AB1BB4572DD04BDEEFB3FFF8F5D2415973B9546264AF13EA6D83FADC77`。

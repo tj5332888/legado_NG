@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `cc0118b32` | 修复 KF8 MOBI 骨架/片段索引表缺标签或畸形值导致整本书构造崩溃：`KF8Book.init` 中的 `readSkelTable`/`readFragTable` 硬取 `tagMap[1]/[2]/[4]/[6].tagValues[0]`（`[1]`）、`label.toInt()` 和 `cncx[...]` 非空传参——条目控制位未置对应标签时 `tagValues` 是空列表（`readIndexEntry` 固定生成 `valueCount=0` 标签），直接抛 `IndexOutOfBoundsException`；`label` 非数字抛 `NumberFormatException`；CNCX 缺字符串传 null 抛 NPE。修复为全部安全 `getOrNull`/`toIntOrNull`/`?:` 回退默认值，且**不删除槽位**（保持骨架与片段按序配对不错位），`processSections` 的 `fragTable.slice(fragStart..<fragEnd)` 改为非抛 `drop/take` 防配对数量不符时越界。Robolectric 真实 INDX/TAGX/IDXT 二进制测试新 2 条 + 前 3 轮 MOBI 回归 7 条共 9 条新代码全过、基线 1 条新用例失败 |
 | `e9b57b9db` | 修复双格式（KF6+KF8）MOBI 切到 KF8 头后资源记录起点仍用旧 KF6 `resourceStart`（调研补查各分支历史第 3~30 条提交命中 HapeLee `8389b481ce` 适用部分）：`MobiReader.readMobi` 在 `boundary` 处切到 KF8 头时替换了 `mobiEntryHeaders` 和 `kf8BoundaryOffset`，唯独 `val resourceStart` 保持旧 KF6 头值传给 `KF8Book`；而 `MobiBook.getResource` 按 `resourceStart + index` 绝对记录号读封面与内嵌图，读错资源半区导致图片/封面字节错误。修复为 `var resourceStart` 在切到 KF8 头后同步 `mobiEntryHeaders.mobi.resourceStart`。Robolectric 构造真实双格式 PDB 二进制新测 2 条 + 前两轮 MOBI 回归 5 条共 7 条新代码全过、基线 1 条双格式用例失败（读到 `K6_RESOURCE_MARK` 而非 `K8_RESOURCE_MARK`） |
 | `37825f80a` | 修复 MOBI 目录项缺位置偏移标签时整本书构造崩溃（R139 的下游位置消费链）：`KF6Book` 与 `KF8Book` 都在 `init` 中跑 `processNCX()` 生成 `TOC`——① KF6 的 `val filepos = item.offset!!` 在目录项缺 tag 1 偏移（`offset` 为 null）时构造期抛 NPE；② KF8 的 `val (fid, off) = item.pos!!` 在 tag 6 未置值（`pos` 是空列表，非 null）时列表解构 `get(0)` 抛 `IndexOutOfBoundsException`、长度 1 时也越界、`null` 时 NPE。两处异常都在构造函数内，导致整本书打不开。修复改为位置回退书首 0（KF6 `filepos:0000000000`、KF8 `makePosURI(0, 0)`），保留目录标题与子树不丢章节。Robolectric 真实 PDB 二进制新测 KF6/KF8 2 条 + R139 回归 3 条共 5 条新代码全过、基线 2 条新用例精确失败在 `KF6Book.kt:70` 与 `KF8Book.kt:161` |
 | `f7b21eaf6` | 修复 MOBI NCX 目录两处导致整本书打不开的崩溃（`getNCX()` 在 `KF6Book`/`KF8Book` 构造函数内经 `processNCX` 直接调用）：① `tagMap[3].tagValues[0]` 硬取——转换器产出的条目若缺 tag 3 值（`readIndexEntry` 会给出空 `tagValues` 列表）直接 `IndexOutOfBoundsException`，CNCX 查不到时 `label` 传 null 触发 NPE；改为 `tagMap[3]?.tagValues?.getOrNull(0)?.let { cncx[it] } ?: indexEntry.label` 非空兜底。② 目录建树 `getChildren` 无环保护且 `parentItemMap` 未排除自指父引用——首条根记录 `index=0` 且 `tag 21 parent=0` 时根在 `parentItemMap[0]` 中挂上自身，无限递归 `StackOverflowError`；改为过滤自指父引用并加当前递归路径 `onPath` 集合防环。Robolectric 真实构造 4 记录 PDB+INDX/TAGX/IDXT/CNCX 二进制直测：3 条新代码全过、基线 2 条新用例失败、正常两层目录守卫两边同过 |
@@ -215,6 +216,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `e9b57b9db` 构建）：versionName `3.27.010208`，versionCode `28394`，
-  文件名 `legado-ng-feature-release-3.27.010208-vc28394.apk`，
-  APK SHA-256 `615F1212BED2196CEB5AD1542B550D561CEB01853920B48F90BD97C6DBEF45FC`。
+- 2027-01-02 最新稳定包（由 `cc0118b32` 构建）：versionName `3.27.010208`，versionCode `28396`，
+  文件名 `legado-ng-feature-release-3.27.010208-vc28396.apk`，
+  APK SHA-256 `42BAFE83B51DC7643182A4B077314AE61755E6CBF7CFBB575293AAD447AE0B42`。

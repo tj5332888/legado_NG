@@ -70,7 +70,9 @@ internal fun getCachedBookImage(file: File): File? {
     if (!file.isFile || file.length() == 0L) return null
     return try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        // 用已关闭的 Java 输入流解码头部而非按路径 decodeFile：避免原生 Skia 路径解码保留文件句柄/mmap，
+        // 导致随后同文件 rename/delete 失败（Windows 或严格句柄语义文件系统）。use 结束句柄即关。
+        file.inputStream().buffered().use { input -> BitmapFactory.decodeStream(input, null, bounds) }
         file.takeIf {
             (bounds.outWidth > 0 && bounds.outHeight > 0) ||
                 file.inputStream().use { SvgUtils.getSize(it) } != null

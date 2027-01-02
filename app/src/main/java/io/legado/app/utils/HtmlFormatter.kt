@@ -11,13 +11,15 @@ object HtmlFormatter {
     private val nbspRegex = "(&nbsp;)+".toRegex()
     private val espRegex = "(&ensp;|&emsp;)".toRegex()
     private val noPrintRegex = "(&thinsp;|&zwnj;|&zwj;|\u2009|\u200C|\u200D)".toRegex()
-    private val wrapHtmlRegex = "</?(?:div|p|br|hr|h\\d|article|dd|dl)[^>]*>".toRegex()
+    // 引号感知标签体：属性值内含 `>`（如 data-x="3>2"）时不能在引号中途截断而漏出属性残片
+    private const val TAG_BODY = "(?:[^>\"']|\"[^\"]*\"|'[^']*')*"
+    private val wrapHtmlRegex = "</?(?:div|p|br|hr|h\\d|article|dd|dl)(?=[\\s/>])$TAG_BODY>".toRegex()
     // 非贪婪跨行匹配到首个 -->：原 `[^>]*` 遇到注释内部含 `>`（如 `<!-- x > 0 -->`）时匹配失败导致整段注释泄漏进正文
     private val commentRegex = "<!--[\\s\\S]*?-->".toRegex() //注释
-    private val notImgHtmlRegex = "</?(?!img)[a-zA-Z]+(?=[ >])[^<>]*>".toRegex()
-    private val otherHtmlRegex = "</?[a-zA-Z]+(?=[ >])[^<>]*>".toRegex()
+    private val notImgHtmlRegex = "</?(?!img)[a-zA-Z]+(?=[\\s/>])$TAG_BODY>".toRegex()
+    private val otherHtmlRegex = "</?[a-zA-Z]+(?=[\\s/>])$TAG_BODY>".toRegex()
     private val formatImagePattern = Pattern.compile(
-        "<img[^>]*\\ssrc\\s*=\\s*['\"]([^'\"{>]*\\{(?:[^{}]|\\{[^}>]+\\})+\\})['\"][^>]*>|<img[^>]*\\sdata-(?:src|original|srcset)\\s*=\\s*['\"]([^'\">]+)['\"][^>]*>|<img[^>]*\\ssrc\\s*=\\s*\"([^\">]+)\"[^>]*>|<img[^>]*\\s(?:data-[^=>]*|src)=\\s*['\"]([^'\">]*)['\"][^>]*>",
+        "<img$TAG_BODY\\ssrc\\s*=\\s*['\"]([^'\"{>]*\\{(?:[^{}]|\\{[^}>]+\\})+\\})['\"]$TAG_BODY>|<img$TAG_BODY\\sdata-(?:src|original|srcset)\\s*=\\s*['\"]([^'\">]+)['\"]$TAG_BODY>|<img$TAG_BODY\\ssrc\\s*=\\s*\"([^\">]+)\"$TAG_BODY>|<img$TAG_BODY\\s(?:data-[^=>]*|src)=\\s*['\"]([^'\">]*)['\"]$TAG_BODY>",
         Pattern.CASE_INSENSITIVE
     )
     private val indent1Regex = "\\s*\\n+\\s*".toRegex()

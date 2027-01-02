@@ -636,7 +636,7 @@ object BookHelp {
                 }
             }
         }
-        return if (nameSim > 0.96 || abs(newNum - oldChapterNum) < 1) {
+        return if (nameSim > 0.96 || (oldChapterNum > 0 && newNum == oldChapterNum)) {
             newIndex
         } else {
             min(max(0, newChapterList.size - 1), oldDurChapterIndex)

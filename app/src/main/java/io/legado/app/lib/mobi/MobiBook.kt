@@ -207,11 +207,13 @@ abstract class MobiBook(
         val indexData = getIndexData(indxIndex)
         val items = indexData.table.mapIndexed { index, indexEntry ->
             val tagMap = indexEntry.tagMap
+            // tag 3 缺省（valueCount=0 时 tagValues 为空列表）或 CNCX 查不到时回退 IDXT 标签，不能 [0] 越界/NPE
+            val labelOffset = tagMap[3]?.tagValues?.getOrNull(0)
             NCX(
                 index,
                 tagMap[1]?.tagValues?.getOrNull(0),
                 tagMap[2]?.tagValues?.getOrNull(0),
-                indexData.cncx[tagMap[3].tagValues[0]],
+                labelOffset?.let { indexData.cncx[it] } ?: indexEntry.label,
                 tagMap[4]?.tagValues?.getOrNull(0),
                 tagMap[6]?.tagValues,
                 tagMap[21]?.tagValues?.getOrNull(0),
@@ -224,17 +226,21 @@ abstract class MobiBook(
 
         items.forEach {
             val parent = it.parent ?: return@forEach
+            // 跳过指向自身 index 的自环父引用（如首条根记录 index=0 且 tag 21=0），防止父映射自我挂接
+            if (parent == it.index) return@forEach
             val array = parentItemMap.getOrPut(parent) { arrayListOf() }
             array.add(it)
         }
 
-        fun getChildren(item: NCX): NCX {
-            if (item.firstChild == null) return item
-            item.children = parentItemMap[item.index]?.map(::getChildren)
+        // 用当前递归路径集合防环：异常转换器产生的相互/自指父子引用不再 StackOverflowError
+        fun getChildren(item: NCX, onPath: MutableSet<Int>): NCX {
+            if (item.firstChild == null || !onPath.add(item.index)) return item
+            item.children = parentItemMap[item.index]?.map { getChildren(it, onPath) }
+            onPath.remove(item.index)
             return item
         }
 
-        return items.filter { it.headingLevel == 0 }.map(::getChildren)
+        return items.filter { it.headingLevel == 0 }.map { getChildren(it, HashSet()) }
     }
 
     fun getCover(): ByteArray? {

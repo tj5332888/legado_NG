@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `37825f80a` | 修复 MOBI 目录项缺位置偏移标签时整本书构造崩溃（R139 的下游位置消费链）：`KF6Book` 与 `KF8Book` 都在 `init` 中跑 `processNCX()` 生成 `TOC`——① KF6 的 `val filepos = item.offset!!` 在目录项缺 tag 1 偏移（`offset` 为 null）时构造期抛 NPE；② KF8 的 `val (fid, off) = item.pos!!` 在 tag 6 未置值（`pos` 是空列表，非 null）时列表解构 `get(0)` 抛 `IndexOutOfBoundsException`、长度 1 时也越界、`null` 时 NPE。两处异常都在构造函数内，导致整本书打不开。修复改为位置回退书首 0（KF6 `filepos:0000000000`、KF8 `makePosURI(0, 0)`），保留目录标题与子树不丢章节。Robolectric 真实 PDB 二进制新测 KF6/KF8 2 条 + R139 回归 3 条共 5 条新代码全过、基线 2 条新用例精确失败在 `KF6Book.kt:70` 与 `KF8Book.kt:161` |
 | `f7b21eaf6` | 修复 MOBI NCX 目录两处导致整本书打不开的崩溃（`getNCX()` 在 `KF6Book`/`KF8Book` 构造函数内经 `processNCX` 直接调用）：① `tagMap[3].tagValues[0]` 硬取——转换器产出的条目若缺 tag 3 值（`readIndexEntry` 会给出空 `tagValues` 列表）直接 `IndexOutOfBoundsException`，CNCX 查不到时 `label` 传 null 触发 NPE；改为 `tagMap[3]?.tagValues?.getOrNull(0)?.let { cncx[it] } ?: indexEntry.label` 非空兜底。② 目录建树 `getChildren` 无环保护且 `parentItemMap` 未排除自指父引用——首条根记录 `index=0` 且 `tag 21 parent=0` 时根在 `parentItemMap[0]` 中挂上自身，无限递归 `StackOverflowError`；改为过滤自指父引用并加当前递归路径 `onPath` 集合防环。Robolectric 真实构造 4 记录 PDB+INDX/TAGX/IDXT/CNCX 二进制直测：3 条新代码全过、基线 2 条新用例失败、正常两层目录守卫两边同过 |
 | `810b241bc` | 修复 JS 书源解压桥 `decompressBase64ToUtf8` 把 `'x'` 开头的纯文本误判为 zlib 抛 `ZipException`：该接口注释承诺「未压缩输入按 UTF-8 原样返回」，但 zlib 分支只判断首字节 `== 0x78`，而 `0x78` 就是 ASCII 字母 `'x'`——脚本拿到未压缩的 `x1 协议版本...` / `x = 10;` / `xyz...` 文本时被送进 `InflaterInputStream` 抛 `incorrect header check`（基线实测复现）。改为按 RFC 1950 完整校验 zlib 头（CM=8、CINFO≤7、`CMF*256+FLG` 被 31 整除、FDICT=0，与 `DecompressInterceptor` 一致），不合法则落原 UTF-8 兜底。纯 JUnit 新 2 条 + 既有编解码 4 条新代码全过、基线 1 条新用例失败 |
 | `2e7042679` | 补齐订阅正文解压助手 `decompressForText`（`ReadRssActivity` 在请求显式携带 `Accept-Encoding` 时调用）的 deflate 兼容：R130 已让主拦截器 `DecompressInterceptor` 同时支持 RFC 1950 zlib 封装和裸 deflate，但 `decompressForText` 的 deflate 分支仍写死 `Inflater(true)` 裸 deflate，遇到标准 zlib 封装 deflate 时读取流直接抛 `ZipException: invalid stored block lengths`（基线实测复现）。将 `DecompressInterceptor.deflateInputStream` 改为 `internal` 供两处共用。纯 JUnit 新 2 条 + 既有解压 7 条共 9 条新代码全过、基线 1 条新用例失败 |
@@ -213,6 +214,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `f7b21eaf6` 构建）：versionName `3.27.010208`，versionCode `28390`，
-  文件名 `legado-ng-feature-release-3.27.010208-vc28390.apk`，
-  APK SHA-256 `6ABF18F162C74D6F7E82FFD7BE2F503CD8BC39AC257527BF73B46A53018C2365`。
+- 2027-01-02 最新稳定包（由 `37825f80a` 构建）：versionName `3.27.010208`，versionCode `28392`，
+  文件名 `legado-ng-feature-release-3.27.010208-vc28392.apk`，
+  APK SHA-256 `85B7996FBDB22A7B5F9E240388151AD372BB70040DAE30B38DBBD02C2E892068`。

@@ -1721,12 +1721,6 @@
     <string name="read_effect_ink">Ink wash</string>
     <string name="read_effect_fireflies">Fireflies</string>
     <string name="read_effect_lines">Line by line</string>
-    <string name="read_effect_blinds">Silk blinds</string>
-    <string name="read_effect_wave">Ripple wave</string>
-    <string name="read_effect_mosaic">Pixel mosaic</string>
-    <string name="read_effect_sakura">Sakura petals</string>
-    <string name="read_effect_snow">Winter snow</string>
-    <string name="read_effect_stars">Star trails</string>
     <string name="read_effect_speed">Animation speed</string>
     <string name="page_anim_none">None</string>
     <string name="up_change_source_last_chapter_t">Update the latest chapter after changed origin in the background</string>

@@ -12,7 +12,6 @@ import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.exp
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.tan
 import kotlin.random.Random
@@ -42,10 +41,6 @@ internal class PageEffectCanvas(
             ReadPageEffect.INK -> dissolve(canvas, p, grab, false)
             ReadPageEffect.FIREFLIES -> dissolve(canvas, p, grab, true)
             ReadPageEffect.LINES -> Unit
-            ReadPageEffect.BLINDS -> blinds(canvas, p)
-            ReadPageEffect.WAVE -> wave(canvas, p)
-            ReadPageEffect.MOSAIC -> mosaic(canvas, p)
-            ReadPageEffect.SAKURA, ReadPageEffect.SNOW, ReadPageEffect.STARS -> crossfade(canvas, p)
         }
     }
 
@@ -180,112 +175,6 @@ internal class PageEffectCanvas(
         }
         fill.style = Paint.Style.FILL
         fill.alpha = 255
-    }
-
-
-    private val srcRect = android.graphics.Rect()
-    private val dstRect = android.graphics.Rect()
-
-    private fun crossfade(c: Canvas, p: Float) {
-        fill.shader = null
-        fill.style = Paint.Style.FILL
-        fill.alpha = ((1f - p) * 255).toInt().coerceIn(0, 255)
-        c.drawBitmap(first, 0f, 0f, fill)
-        fill.alpha = (p * 255).toInt().coerceIn(0, 255)
-        c.drawBitmap(second, 0f, 0f, fill)
-        fill.alpha = 255
-    }
-
-    private fun blinds(c: Canvas, p: Float) {
-        fill.shader = null
-        fill.style = Paint.Style.FILL
-        val bands = 10
-        val bandH = h / bands
-        for (i in 0 until bands) {
-            val stagger = i.toFloat() / (bands - 1) * 0.4f
-            val t = (p * 1.4f - stagger).coerceIn(0f, 1f)
-            val scaleY = kotlin.math.abs(kotlin.math.cos(PI * t).toFloat()).coerceAtLeast(0.06f)
-            val top = i * bandH
-            val centerY = top + bandH * .5f
-            srcRect.set(0, top.toInt(), w.toInt(), (top + bandH).toInt().coerceAtMost(h.toInt()))
-            val sh = bandH * scaleY
-            val topY = (centerY - sh * .5f).roundToInt().coerceIn(0, h.toInt() - 1)
-            val bottomY = (centerY + sh * .5f).roundToInt().coerceIn(topY + 1, h.toInt())
-            dstRect.set(0, topY, w.toInt(), bottomY)
-            c.drawBitmap(if (t < .5f) first else second, srcRect, dstRect, fill)
-            fill.color = if (night) 0x38000000 else 0x26000000
-            fill.alpha = (sin(PI * t) * 170).toInt().coerceIn(0, 255)
-            c.drawRect(0f, topY.toFloat(), w, bottomY.toFloat(), fill)
-            fill.alpha = 255
-        }
-    }
-
-    private fun wave(c: Canvas, p: Float) {
-        fill.shader = null
-        fill.style = Paint.Style.FILL
-        val strips = 64
-        val stripH = h / strips
-        val z = sin(PI * p).toFloat()
-        for (i in 0 until strips) {
-            val u = (i + .5f) / strips
-            val ripple = .030f * sin(u * 19f - p * 9f) + .016f * sin(u * 43f + p * 13f)
-            val edge = w * (1f - p + ripple * z) * 1.12f - w * .06f
-            if (edge <= 0f) continue
-            val ex = edge.coerceAtMost(w)
-            srcRect.set(0, (i * stripH).toInt(), w.toInt(), ((i + 1) * stripH).toInt().coerceAtMost(h.toInt()))
-            dstRect.set(0, (i * stripH).toInt(), ex.toInt().coerceIn(1, w.toInt()), ((i + 1) * stripH).toInt().coerceAtMost(h.toInt()))
-            c.drawBitmap(first, srcRect, dstRect, fill)
-        }
-        // soft specular sheen band along the wave front
-        if (z > 0f) {
-            fill.color = if (night) 0x3a9fd8f0 else 0x2e7ec4de
-            fill.alpha = (z * 95).toInt().coerceIn(0, 255)
-            for (i in 0 until strips) {
-                val u = (i + .5f) / strips
-                val ripple = .030f * sin(u * 19f - p * 9f) + .016f * sin(u * 43f + p * 13f)
-                val edge = (w * (1f - p + ripple * z) * 1.12f - w * .06f).coerceIn(0f, w)
-                c.drawRect((edge - w * .04f).coerceAtLeast(0f), i * stripH, edge, (i + 1) * stripH, fill)
-            }
-            fill.alpha = 255
-        }
-    }
-
-    private val mosaicGrid by lazy {
-        val cols = 24
-        val rows = (24f * h / w).roundToInt().coerceIn(8, 64)
-        fun readPixels(bmp: Bitmap): IntArray {
-            val t = Bitmap.createScaledBitmap(bmp, cols, rows, true)
-            val px = IntArray(cols * rows)
-            t.getPixels(px, 0, cols, 0, 0, cols, rows)
-            if (t !== bmp) t.recycle()
-            return px
-        }
-        Triple(cols, rows, readPixels(first) to readPixels(second))
-    }
-
-    private fun mosaic(c: Canvas, p: Float) {
-        fill.shader = null
-        fill.style = Paint.Style.FILL
-        val (cols, rows, grids) = mosaicGrid
-        val (frontPx, backPx) = grids
-        val cw = w / cols
-        val ch = h / rows
-        for (row in 0 until rows) {
-            for (col in 0 until cols) {
-                val k = row * cols + col
-                val hash = ((col * 73 + row * 151) % 97) / 97f
-                val threshold = (col.toFloat() / cols) * 0.36f + (row.toFloat() / rows) * 0.32f + hash * 0.24f
-                val reveal = ((p * 1.3f - 0.15f - threshold + 0.05f) / 0.10f).coerceIn(0f, 1f)
-                val aCol = frontPx[k]
-                val bCol = backPx[k]
-                val ar = (android.graphics.Color.alpha(aCol) + (android.graphics.Color.alpha(bCol) - android.graphics.Color.alpha(aCol)) * reveal).toInt()
-                val rr = (android.graphics.Color.red(aCol) + (android.graphics.Color.red(bCol) - android.graphics.Color.red(aCol)) * reveal).toInt()
-                val gg = (android.graphics.Color.green(aCol) + (android.graphics.Color.green(bCol) - android.graphics.Color.green(aCol)) * reveal).toInt()
-                val bb = (android.graphics.Color.blue(aCol) + (android.graphics.Color.blue(bCol) - android.graphics.Color.blue(aCol)) * reveal).toInt()
-                fill.color = android.graphics.Color.argb(ar, rr, gg, bb)
-                c.drawRect(col * cw, row * ch, (col + 1) * cw, (row + 1) * ch, fill)
-            }
-        }
     }
 
     private companion object {

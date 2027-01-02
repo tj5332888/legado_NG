@@ -13,7 +13,7 @@ import io.legado.app.ui.book.read.page.effect.smooth
 import io.legado.app.ui.book.read.page.entities.PageDirection
 import kotlin.math.roundToInt
 
-/** All built-in styles share the reader's horizontal gesture, boundary checks and single page commit. */
+/** All six styles share the reader's horizontal gesture, boundary checks and single page commit. */
 internal class EffectPageDelegate(readView: ReadView) : HorizontalPageDelegate(readView) {
     private var renderer: PageEffectRenderer? = null
     private var current: Bitmap? = null

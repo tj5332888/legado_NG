@@ -106,10 +106,4 @@ private val ReadPageEffect.picture get() = when (this) {
     ReadPageEffect.INK -> R.drawable.read_effect_ink
     ReadPageEffect.FIREFLIES -> R.drawable.read_effect_fireflies
     ReadPageEffect.LINES -> R.drawable.read_effect_lines
-    ReadPageEffect.BLINDS -> R.drawable.read_effect_blinds
-    ReadPageEffect.WAVE -> R.drawable.read_effect_wave
-    ReadPageEffect.MOSAIC -> R.drawable.read_effect_mosaic
-    ReadPageEffect.SAKURA -> R.drawable.read_effect_sakura
-    ReadPageEffect.SNOW -> R.drawable.read_effect_snow
-    ReadPageEffect.STARS -> R.drawable.read_effect_stars
 }

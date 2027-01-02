@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `f519ab327` | 全库 DAO 用户搜索 SQL LIKE 通配符统一转义（第 13 轮书签搜索审计后系统性扩展）：新增共享 `SqlLike.escapeSqlLike`（trim + 转义 `\`/`%`/`_`），为 `BookDao.flowSearch`、`ReadRecordDao.search`、`SearchKeywordDao.flowSearch`、`BookSourceDao.flowSearch`/`search`/`flowSearchEnabled`、`RssSourceDao.flowSearch`/`flowEnabled` 新增 `escape '\'` 的 `*ByKey` Room 查询，原公开方法名与签名不变并委托转义；`BookChapterDao`/`BookmarkDao` 既有转义函数统一委托共享实现。修正 Kotlin 三引号原始字符串内 `escape` 反斜杠写法避免 SQLite ESCAPE 报错。新 `SqlLikeSearchTest` + 既有 2 个搜索测试共 3/3 新代码全过、基线精确失败；11 个 DAO 相关测试类共 63 条回归全过 |
 | `a34a76eab` | 修复书签搜索 SQL 优先级导致跨书泄漏其他书笔记及通配符失控：`BookmarkDao.search`/`flowSearch` 原查询 `where bookName=... and bookAuthor=... and chapterName like ... or content like ...` 因 AND 优先于 OR，等价于 `(同书 AND 章节名命中) OR (任意书 content 命中)`，在某本书里搜笔记会混入别书同关键词内容（基线实测搜书 A 的 `50%` 返回 `[1, 4]`）；同时 `key` 未转义 LIKE 通配符 `%`/`_`、不 trim。改为给两个 like 条件加括号，保留原方法签名并委托 `searchByKey`/`flowSearchByKey`，新增 `escapeBookmarkSearchKey` 统一 trim + 转义 `\`/`%`/`_`。新测试 `BookmarkSearchTest` 1 条 + 既有 `AllBookmarkFilterTest` 18 条新代码 19/19 全过、基线精确失败 |
 | `3dd679ed2` | 修复按前缀清理书源内存缓存时 TTL 映射残留死键泄漏：`CacheManager.deleteMemoryByPrefixes` 原先只从 `memoryLruCache` 移除条目、漏清 `memoryDeadlines`（对比单键 `deleteMemory` 清两处），被 `BookSourceCookieStore.deleteStoredCookies` 与 `BookSourceCacheStore.deleteStoredCache` 在删除书源时调用，每次删除/重建书源都永久残留对应 TTL 条目。改为同步 `memoryDeadlines.remove(key)`。新增 `CacheManagerPrefixCleanupTest` 1 条新代码通过、基线精确失败，连同 4 个既有缓存/Cookie 测试类共 23 条全过 |
 | `fe0257569` | 优化书籍目录与标题处理（用户直接需求）：① `BookChapter.getDisplayTitle` 在去换行后再 `.trim()` 去掉首尾空白/全角空格，修复目录/阅读标题栏/书架最新章节标题出现前后空洞；② `BookChapterList` 解析章节名与 `formatJs` 结果均 trim，formatJs 返回空串时保留原标题避免产生空标题；③ `BookChapterDao` 目录搜索统一 trim 关键词并转义 LIKE 通配符 `%`/`_`/`\`（`escape '\'`），搜「50%」等字面串不再匹配整本目录；④ `upChapterInfo` 移除 `!tocCountWords` 提前返回，关闭目录字数统计后刷新目录仍继承章节 `variable` 与 `imgUrl`。新增 3 个测试类共 4 条新代码全过、干净 HEAD 基线 4 条全败，8 个既有目录/标题相关测试类共 88 条回归全过 |
@@ -239,6 +240,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `a34a76eab` 构建）：versionName `3.27.010218`，versionCode `28443`，
-  文件名 `legado-ng-feature-release-3.27.010218-vc28443.apk`，
-  APK SHA-256 `0B7AEC2C01C71698CAEC6F0A133E0C67EF0B859574839F5AE2D6DBAA0CE432C9`。
+- 2027-01-02 最新稳定包（由 `f519ab327` 构建）：versionName `3.27.010218`，versionCode `28445`，
+  文件名 `legado-ng-feature-release-3.27.010218-vc28445.apk`，
+  APK SHA-256 `429B8D2569C945711514E9198FFB7508679908FB83710BE1869B7F387D31D9BB`。

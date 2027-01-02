@@ -179,7 +179,7 @@ class KF8Book(
             val index = arr.size
             val fragStart = last?.fragEnd ?: 0
             val fragEnd = fragStart + skel.numFrag
-            val frags = fragTable.slice(fragStart..<fragEnd)
+            val frags = fragTable.drop(fragStart.coerceAtLeast(0)).take((fragEnd - fragStart).coerceAtLeast(0))
             val length = skel.length + frags.sumOf { it.length }
             val totalLength = (last?.totalLength ?: 0) + length
             val href = frags.firstOrNull()?.let { makePosURI(it.index, 0) } ?: ""
@@ -192,14 +192,17 @@ class KF8Book(
 
     private fun readFragTable() {
         val fragData = getIndexData(kf8.frag)
+        // 缺标签（valueCount=0 时 tagValues 为空列表）或 label 非数字时回退默认值，不抛越界/NumberFormatException/NPE；
+        // 保持槽位不删除条目，避免骨架与片段按序切片配对错位。
         fragTable = fragData.table.map { indexEntry ->
             val tagMap = indexEntry.tagMap
+            val selectorOffset = tagMap[2]?.tagValues?.getOrNull(0)
             Fragment(
-                indexEntry.label.toInt(),
-                fragData.cncx[tagMap[2].tagValues[0]],
-                tagMap[4].tagValues[0],
-                tagMap[6].tagValues[0],
-                tagMap[6].tagValues[1]
+                indexEntry.label.trim().toIntOrNull() ?: 0,
+                selectorOffset?.let { fragData.cncx[it] } ?: "",
+                tagMap[4]?.tagValues?.getOrNull(0) ?: 0,
+                tagMap[6]?.tagValues?.getOrNull(0) ?: 0,
+                tagMap[6]?.tagValues?.getOrNull(1) ?: 0
             )
         }
     }
@@ -210,9 +213,9 @@ class KF8Book(
             Skeleton(
                 index,
                 indexEntry.label,
-                tagMap[1].tagValues[0],
-                tagMap[6].tagValues[0],
-                tagMap[6].tagValues[1],
+                tagMap[1]?.tagValues?.getOrNull(0) ?: 0,
+                tagMap[6]?.tagValues?.getOrNull(0) ?: 0,
+                tagMap[6]?.tagValues?.getOrNull(1) ?: 0,
             )
         }
     }

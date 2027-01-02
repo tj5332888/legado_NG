@@ -22,7 +22,7 @@ object HtmlFormatter {
     )
     private val indent1Regex = "\\s*\\n+\\s*".toRegex()
     private val indent2Regex = "^[\\n\\s]+".toRegex()
-    private val lastRegex = "[\\n\\s]+$".toRegex()
+    private val lastRegex = "[\\n\\s\\u3000]+$".toRegex()
 
     @JvmOverloads
     fun format(html: String?, otherRegex: Regex = otherHtmlRegex, trace: ContentPositionMap? = null): String {

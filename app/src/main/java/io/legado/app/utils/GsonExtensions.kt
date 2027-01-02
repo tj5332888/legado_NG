@@ -1,6 +1,10 @@
 package io.legado.app.utils
 
 import com.google.gson.Gson
+import java.time.LocalDate
+import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonReader
+import com.google.gson.TypeAdapter
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
@@ -33,6 +37,7 @@ val INITIAL_GSON: Gson by lazy {
         )
         .registerTypeAdapter(Int::class.java, IntJsonDeserializer())
         .registerTypeAdapter(String::class.java, StringJsonDeserializer())
+        .registerTypeAdapter(LocalDate::class.java, LocalDateTypeAdapter())
         .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
         .disableHtmlEscaping()
         .setPrettyPrinting()
@@ -242,4 +247,18 @@ class MapDeserializerDoubleAsIntFix :
         return null
     }
 
+}
+
+/** ISO-8601 本地日期适配器：避免 Gson 反射 JDK LocalDate 私有字段在强封装下抛 JsonIOException。 */
+private class LocalDateTypeAdapter : TypeAdapter<LocalDate>() {
+    override fun write(out: JsonWriter, value: LocalDate?) {
+        if (value == null) out.nullValue() else out.value(value.toString())
+    }
+    override fun read(input: JsonReader): LocalDate? {
+        if (input.peek() == JsonToken.NULL) {
+            input.nextNull()
+            return null
+        }
+        return runCatching { LocalDate.parse(input.nextString()) }.getOrNull()
+    }
 }

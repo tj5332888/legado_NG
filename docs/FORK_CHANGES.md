@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `4a4cecf0f` | 修复权限请求调度三处缺陷（丢回调/顺序乱/队列卡死）：① `RequestManager` 用 `Stack` 后进先出队列导致连续入队的权限请求反序弹窗（改为 `ArrayDeque` FIFO，`addLast`/`removeFirst`）。② 原 `pushRequest` 凭 5 秒超时（`isCurrentRequestInvalid`）允许抢占在途权限请求——用户看弹窗超 5 秒后新权限请求覆盖全局单槽 `RequestPlugins.sRequestCallback`，导致在途请求的 `onGranted`/`onDenied` 永远丢失（`AiImageAlbum` 等 `suspendCancellableCoroutine` 永久挂起）。改为仅在没有在途请求（`request == null`）时出队，出队统一进 `startNextLocked()` 并捕获具体实例启动。③ `PermissionActivity` 在 `denyCount > 5` 或 rationale 为空时静默 `finish()` 不回调，使 `RequestManager` 永远收不到回调而不出队下一项，且拒绝计数 `resetDenyCount` 定义后从未调用永不重置——修复为提前退出前先回报权限结果驱动队列推进，并在权限真正授予后重置拒绝计数。Robolectric 新 2 条新代码全过（含 `verifyNgDesignSystem`）、基线抢占断言失败 |
 | `92bc6f360` | 修复编号为 0 的章节（`第0章` 楔子/序章）在目录刷新标题未匹配时跳回书首：`BookHelp.getDurChapter` 中章节号匹配循环用 `oldChapterNum > 0` 进入（0 被跳过，`newNum` 保持初值 0），末尾却用 `abs(newNum - oldChapterNum) < 1` 判断是否匹配成功——对 0 恒成立，哪怕相似度远低于 0.96 没匹配上也返回 `newIndex`（常为 0 第一章）而非原位置回退。基线实测旧索引 50 的第 0 章返回了 0。改为 `(oldChapterNum > 0 && newNum == oldChapterNum)`（正数等价、无编号 -1 不变、第 0 章归入回退原索引）。Robolectric 新 3 条新代码全过、基线 1 条新用例失败 |
 | `cc0118b32` | 修复 KF8 MOBI 骨架/片段索引表缺标签或畸形值导致整本书构造崩溃：`KF8Book.init` 中的 `readSkelTable`/`readFragTable` 硬取 `tagMap[1]/[2]/[4]/[6].tagValues[0]`（`[1]`）、`label.toInt()` 和 `cncx[...]` 非空传参——条目控制位未置对应标签时 `tagValues` 是空列表（`readIndexEntry` 固定生成 `valueCount=0` 标签），直接抛 `IndexOutOfBoundsException`；`label` 非数字抛 `NumberFormatException`；CNCX 缺字符串传 null 抛 NPE。修复为全部安全 `getOrNull`/`toIntOrNull`/`?:` 回退默认值，且**不删除槽位**（保持骨架与片段按序配对不错位），`processSections` 的 `fragTable.slice(fragStart..<fragEnd)` 改为非抛 `drop/take` 防配对数量不符时越界。Robolectric 真实 INDX/TAGX/IDXT 二进制测试新 2 条 + 前 3 轮 MOBI 回归 7 条共 9 条新代码全过、基线 1 条新用例失败 |
 | `e9b57b9db` | 修复双格式（KF6+KF8）MOBI 切到 KF8 头后资源记录起点仍用旧 KF6 `resourceStart`（调研补查各分支历史第 3~30 条提交命中 HapeLee `8389b481ce` 适用部分）：`MobiReader.readMobi` 在 `boundary` 处切到 KF8 头时替换了 `mobiEntryHeaders` 和 `kf8BoundaryOffset`，唯独 `val resourceStart` 保持旧 KF6 头值传给 `KF8Book`；而 `MobiBook.getResource` 按 `resourceStart + index` 绝对记录号读封面与内嵌图，读错资源半区导致图片/封面字节错误。修复为 `var resourceStart` 在切到 KF8 头后同步 `mobiEntryHeaders.mobi.resourceStart`。Robolectric 构造真实双格式 PDB 二进制新测 2 条 + 前两轮 MOBI 回归 5 条共 7 条新代码全过、基线 1 条双格式用例失败（读到 `K6_RESOURCE_MARK` 而非 `K8_RESOURCE_MARK`） |
@@ -217,6 +218,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `92bc6f360` 构建）：versionName `3.27.010209`，versionCode `28398`，
-  文件名 `legado-ng-feature-release-3.27.010209-vc28398.apk`，
-  APK SHA-256 `8B326E47A1E72AD50104BFC7A93CADF0CECBE3EAD2DC8ADD209F31F8D29FF79B`。
+- 2027-01-02 最新稳定包（由 `4a4cecf0f` 构建）：versionName `3.27.010209`，versionCode `28400`，
+  文件名 `legado-ng-feature-release-3.27.010209-vc28400.apk`，
+  APK SHA-256 `19F8BA6DBF8DBEB6FFA88A626F0DD9FA025CAF1719907FC88CC5B6792216F1B2`。

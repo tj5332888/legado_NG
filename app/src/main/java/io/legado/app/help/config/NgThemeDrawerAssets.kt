@@ -130,7 +130,9 @@ internal object NgThemeDrawerAssets {
     internal fun validateImage(file: File) {
         require(file.length() in 1..MAX_IMAGE_BYTES) { "图片为空或超过 32 MB" }
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, options)
+        // 用随用随关的输入流读图片头，避免 decodeFile 按路径解码保留原生文件句柄/mmap，
+        // 导致随后草稿重命名移动失败、或校验失败时草稿 delete 删不掉残留孤儿文件。
+        file.inputStream().buffered().use { input -> BitmapFactory.decodeStream(input, null, options) }
         require(options.outWidth > 0 && options.outHeight > 0) { "无法读取图片格式" }
         require(options.outWidth.toLong() * options.outHeight <= MAX_IMAGE_PIXELS) {
             "图片尺寸过大，请缩小后重试"

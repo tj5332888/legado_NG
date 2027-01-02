@@ -101,6 +101,11 @@ class ContentPositionMap(val source: String) {
                 val relative = offset - start(candidate)
                 return targetStart(candidate) + if (reverse) it.sourcePosition(relative, affinity) else it.outputPosition(relative, affinity)
             }
+            if (step.outputStarts[candidate] == step.outputEnds[candidate]) {
+                // 输出为空的纯删除边界（含前后缀裁剪）：BEFORE 对齐删除段之后、AFTER 对齐删除段之前，
+                // 反向 sourceRange/sourcePosition 才不会把被删的前缀标题或尾部空白算进保留区间。
+                return if (affinity == Affinity.BEFORE) targetEnd(candidate) else targetStart(candidate)
+            }
             if (start(candidate) == end(candidate)) return if (affinity == Affinity.BEFORE) targetStart(candidate) else targetEnd(candidate)
             if (offset == start(candidate)) return targetStart(candidate)
             if (offset == end(candidate)) return targetEnd(candidate)

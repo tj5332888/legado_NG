@@ -174,7 +174,38 @@ internal object ReaderSceneIllustrations {
             target.failWrite(stream)
             throw error
         }
+        // AtomicFile 的 rename 失败时只打日志不抛异常（Windows File.renameTo 不能覆盖已存在目标），
+        // 会残留 .new 且目标仍是旧内容。校验未落盘时回退流复制并清理 .new，避免返回「新 id 旧内容」的假成功。
+        val pendingNew = File(file.parentFile, file.name + ".new")
+        if (!sameContent(file, source)) {
+            try {
+                source.inputStream().buffered().use { input ->
+                    file.outputStream().buffered().use { out -> input.copyTo(out) }
+                }
+            } catch (e: Exception) {
+                throw java.io.IOException("无法替换插图缓存文件", e)
+            }
+        }
+        if (pendingNew.exists()) pendingNew.delete()
+        if (!sameContent(file, source)) throw java.io.IOException("插图写入后内容校验失败")
         if (file.lastModified() <= previousTime) file.setLastModified(previousTime + 1)
+    }
+
+    private fun sameContent(a: File, b: File): Boolean {
+        if (!a.isFile || !b.isFile || a.length() != b.length()) return false
+        return runCatching {
+            a.inputStream().buffered().use { ia ->
+                b.inputStream().buffered().use { ib ->
+                    while (true) {
+                        val va = ia.read()
+                        val vb = ib.read()
+                        if (va != vb) return@use false
+                        if (va < 0) return@use true
+                    }
+                    true
+                }
+            }
+        }.getOrDefault(false)
     }
 
     private fun slots(key: String): List<Slot> = File(storeRoot, key).listFiles().orEmpty().mapNotNull { file ->
@@ -199,7 +230,9 @@ internal object ReaderSceneIllustrations {
 
     fun readImage(file: File): Image? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        // 用随用随关的输入流读取图片头，避免 decodeFile 按路径解码保留原生文件句柄/mmap，
+        // 导致随后 remove 的 delete 或 writeImage 的替换在同机文件系统上失败。
+        file.inputStream().buffered().use { input -> BitmapFactory.decodeStream(input, null, bounds) }
         val mime = bounds.outMimeType?.takeIf { it in setOf("image/png", "image/jpeg", "image/webp") } ?: return null
         return Image(file, bounds.outWidth, bounds.outHeight, mime).takeIf { it.width > 0 && it.height > 0 }
     }

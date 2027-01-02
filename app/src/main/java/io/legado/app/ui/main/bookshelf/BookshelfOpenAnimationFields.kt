@@ -34,13 +34,15 @@ import io.legado.app.ui.design.theme.NgTheme
 import kotlin.math.roundToInt
 
 internal val bookshelfOpenAnimationSaver = listSaver<BookshelfOpenAnimation, Any>(
-    save = { listOf(it.enabled, it.style.value, it.speed, it.close) },
+    save = { listOf(it.enabled, it.style.value, it.speed, it.close, it.closeStyle?.value ?: -1) },
     restore = {
+        val closeStyleValue = it.getOrNull(4) as? Int ?: -1
         BookshelfOpenAnimation(
             enabled = it[0] as Boolean,
             style = BookshelfOpenStyle.fromValue(it[1] as Int),
             speed = BookshelfOpenAnimation.normalizeSpeed(it[2] as Int),
             close = it[3] as Boolean,
+            closeStyle = BookshelfOpenStyle.entries.firstOrNull { style -> style.value == closeStyleValue },
         )
     },
 )
@@ -64,12 +66,7 @@ internal fun BookshelfOpenAnimationFields(
                 title = stringResource(R.string.bookshelf_open_style),
                 selectedValue = options.style.value.toString(),
                 options = BookshelfOpenStyle.entries.map { style ->
-                    val title = when (style) {
-                        BookshelfOpenStyle.SPINE -> R.string.bookshelf_open_spine
-                        BookshelfOpenStyle.LEAVES -> R.string.bookshelf_open_leaves
-                        BookshelfOpenStyle.PUSH -> R.string.bookshelf_open_push
-                    }
-                    NgFormSelectOption(stringResource(title), style.value.toString())
+                    NgFormSelectOption(stringResource(style.label), style.value.toString())
                 },
                 onValueChange = { onChange(options.copy(style = BookshelfOpenStyle.fromValue(it.toInt()))) },
                 arrowIcon = painterResource(R.drawable.ic_ng_spinner_arrow_down),
@@ -83,6 +80,31 @@ internal fun BookshelfOpenAnimationFields(
                 checked = options.close,
                 onCheckedChange = { onChange(options.copy(close = it)) },
             )
+            if (options.close) {
+                NgFormGroupDivider()
+                NgFormSelectRow(
+                    title = stringResource(R.string.bookshelf_close_style),
+                    selectedValue = (options.closeStyle?.value ?: -1).toString(),
+                    options = buildList {
+                        add(
+                            NgFormSelectOption(
+                                stringResource(R.string.bookshelf_close_style_follow),
+                                "-1",
+                            )
+                        )
+                        BookshelfOpenStyle.entries.forEach { style ->
+                            add(NgFormSelectOption(stringResource(style.label), style.value.toString()))
+                        }
+                    },
+                    onValueChange = { value ->
+                        val intValue = value.toInt()
+                        val selected = BookshelfOpenStyle.entries.firstOrNull { it.value == intValue }
+                        onChange(options.copy(closeStyle = selected))
+                    },
+                    arrowIcon = painterResource(R.drawable.ic_ng_spinner_arrow_down),
+                    menuVariant = NgFormSelectMenuVariant.END_ANCHORED_CONTENT,
+                )
+            }
         }
     }
 }

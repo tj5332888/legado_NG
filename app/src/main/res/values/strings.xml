@@ -405,6 +405,11 @@
     <string name="bookshelf_open_push">Zoom into page</string>
     <string name="bookshelf_open_speed">Speed</string>
     <string name="bookshelf_close_animation">Close book on return</string>
+    <string name="bookshelf_open_curtain">Curtain part</string>
+    <string name="bookshelf_open_bloom">Luminous bloom</string>
+    <string name="bookshelf_open_silk">Silk zoom</string>
+    <string name="bookshelf_close_style">Closing style</string>
+    <string name="bookshelf_close_style_follow">Same as opening</string>
     <string name="bookshelf_scroll_effect">Shelf motion</string>
     <string name="bookshelf_scroll_effect_off">Off</string>
     <string name="bookshelf_scroll_effect_turn">Turn on scroll</string>

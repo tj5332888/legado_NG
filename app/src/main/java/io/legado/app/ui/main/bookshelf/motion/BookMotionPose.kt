@@ -38,6 +38,25 @@ internal class BookMotionPose(private val style: BookshelfOpenStyle) {
             pageScale = minOf(width / screenW, height / screenH)
             return
         }
+        if (style != BookshelfOpenStyle.SPINE && style != BookshelfOpenStyle.LEAVES) {
+            val lift = smooth(0f, .3f, t)
+            turn = smooth(.04f, .78f, t)
+            zoom = smooth(.18f, .94f, t)
+            val midFactor = minOf(screenW / coverW, screenH / coverH) * .94f
+            val openW = mix(coverW, coverW * midFactor, lift)
+            val openH = mix(coverH, coverH * midFactor, lift)
+            width = mix(openW, screenW, zoom)
+            height = mix(openH, screenH, zoom)
+            hinge = mix(left, (screenW - width) * .5f, smooth(0f, .9f, t))
+            centerY = mix(top + coverH * .5f, screenH * .5f, smooth(0f, .9f, t))
+            tilt = -2.4f * sin(PI * t).toFloat() * (1f - zoom)
+            val rise = sin(PI * turn).toFloat()
+            val perspective = 1f / (1f - .24f * rise)
+            edgeX = width * cos(PI * turn).toFloat() * perspective
+            edgeHeight = height * perspective
+            pageScale = minOf(width / screenW, height / screenH)
+            return
+        }
         val leaves = style == BookshelfOpenStyle.LEAVES
         val lift = smooth(0f, if (leaves) .35f else .424f, t)
         turn = if (leaves) smooth(.105f, .486f, t) else smooth(.14f, .656f, t)

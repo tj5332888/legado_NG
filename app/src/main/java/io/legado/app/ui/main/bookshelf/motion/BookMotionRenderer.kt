@@ -68,6 +68,21 @@ internal class BookMotionRenderer(
         pose.update(t, screenWidth, screenHeight, origin.left, origin.top, origin.width(), origin.height())
         val dim = (if (dark) 183 else 125) * smooth(0f, .41f, t)
         canvas.drawColor(Color.argb(dim.toInt(), 12, 26, 25))
+        when (style) {
+            BookshelfOpenStyle.SILK -> {
+                drawSilk(canvas, t, drawPage)
+                return
+            }
+            BookshelfOpenStyle.CURTAIN -> {
+                drawCurtain(canvas, t, drawPage)
+                return
+            }
+            BookshelfOpenStyle.BLOOM -> {
+                drawBloom(canvas, t, drawPage)
+                return
+            }
+            else -> Unit
+        }
         val w = pose.width
         val h = pose.height
         val top = -h * .5f
@@ -112,6 +127,148 @@ internal class BookMotionRenderer(
             if (pose.turn >= .5f) drawBoard(this)
             if (pose.turn > 0f) leaves?.draw(this, w, h, t)
             if (pose.turn < .5f) drawBoard(this)
+        }
+    }
+
+
+    private val srcHalf = android.graphics.Rect()
+    private val dstHalf = RectF()
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun drawPageInBox(
+        canvas: Canvas,
+        box: RectF,
+        drawPage: (Canvas) -> Unit,
+        alpha: Int,
+    ) {
+        val sw = canvas.width.toFloat()
+        val sh = canvas.height.toFloat()
+        if (sw <= 0f || sh <= 0f || box.width() <= 0f || box.height() <= 0f || alpha <= 0) return
+        val save = canvas.save()
+        if (alpha < 255) canvas.saveLayerAlpha(box, alpha.coerceIn(0, 255))
+        canvas.translate(box.left, box.top)
+        canvas.scale(box.width() / sw, box.height() / sh)
+        drawPage(canvas)
+        canvas.restoreToCount(save)
+    }
+
+    /** Clean rounded-frame zoom and crossfade; at t=0 only the exact cover is drawn. */
+    private fun drawSilk(canvas: Canvas, t: Float, drawPage: (Canvas) -> Unit) {
+        val box = RectF(
+            pose.hinge,
+            pose.centerY - pose.height * .5f,
+            pose.hinge + pose.width,
+            pose.centerY + pose.height * .5f,
+        )
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.alpha = 255
+        val reveal = smooth(.10f, .78f, t)
+        if (t > 0f && t < 1f) {
+            paint.color = Color.argb(((1f - t) * 90).toInt(), 8, 16, 16)
+            val r = box.width() * .035f * (1f - t)
+            canvas.drawRoundRect(box.left - r * .4f, box.top - r * .3f, box.right + r * .4f, box.bottom + r * .5f, r, r, paint)
+        }
+        if (reveal > 0f) drawPageInBox(canvas, box, drawPage, (reveal * 255).toInt())
+        if (reveal < 1f) {
+            paint.alpha = ((1f - reveal) * 255).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(cover, null, box, paint)
+            paint.alpha = 255
+        }
+    }
+
+    /** Cover parts from the spine in two halves like stage curtains, revealing the reader between them. */
+    private fun drawCurtain(canvas: Canvas, t: Float, drawPage: (Canvas) -> Unit) {
+        val box = RectF(
+            pose.hinge,
+            pose.centerY - pose.height * .5f,
+            pose.hinge + pose.width,
+            pose.centerY + pose.height * .5f,
+        )
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.alpha = 255
+        paint.color = Color.WHITE
+        val open = smooth(.06f, .78f, t)
+        if (open <= 0f) {
+            canvas.drawBitmap(cover, null, box, paint)
+            return
+        }
+        drawPageInBox(canvas, box, drawPage, 255)
+        val panelW = box.width() * .5f * (1f - open * .94f)
+        // Left curtain half
+        srcHalf.set(0, 0, cover.width / 2, cover.height)
+        dstHalf.set(box.left, box.top, box.left + panelW, box.bottom)
+        canvas.drawBitmap(cover, srcHalf, dstHalf, paint)
+        // Right curtain half
+        srcHalf.set(cover.width / 2, 0, cover.width, cover.height)
+        dstHalf.set(box.right - panelW, box.top, box.right, box.bottom)
+        canvas.drawBitmap(cover, srcHalf, dstHalf, paint)
+        // Soft inner fold shading along the parting edges
+        val shadeAlpha = (sin(PI * open).toFloat() * 110).toInt().coerceIn(0, 255)
+        if (shadeAlpha > 0 && panelW > 2f) {
+            paint.color = Color.argb(shadeAlpha, 10, 20, 20)
+            val fold = panelW * .22f
+            canvas.drawRect(box.left + panelW - fold, box.top, box.left + panelW, box.bottom, paint)
+            canvas.drawRect(box.right - panelW, box.top, box.right - panelW + fold, box.bottom, paint)
+            // Warm light seam in the opening gap
+            paint.color = Color.argb((shadeAlpha * .55f).toInt(), 255, 224, 160)
+            val gapStart = box.left + panelW
+            val gapEnd = box.right - panelW
+            if (gapEnd > gapStart) canvas.drawRect(gapStart, box.top, gapStart + (gapEnd - gapStart) * .04f, box.bottom, paint)
+        }
+    }
+
+    /** Luminous halo bloom with soft radial glow and expanding light ring as the cover dissolves into the page. */
+    private fun drawBloom(canvas: Canvas, t: Float, drawPage: (Canvas) -> Unit) {
+        val box = RectF(
+            pose.hinge,
+            pose.centerY - pose.height * .5f,
+            pose.hinge + pose.width,
+            pose.centerY + pose.height * .5f,
+        )
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        if (t <= 0f) {
+            canvas.drawBitmap(cover, null, box, paint)
+            return
+        }
+        val halo = smooth(.03f, .28f, t) * (1f - smooth(.55f, 1f, t))
+        val cx = box.centerX()
+        val cy = box.centerY()
+        if (halo > 0f) {
+            glowPaint.style = Paint.Style.FILL
+            glowPaint.alpha = 255
+            val radius = mix(box.width() * .75f, maxOf(canvas.width, canvas.height) * .88f, smooth(0f, .8f, t)).toFloat()
+            glowPaint.shader = android.graphics.RadialGradient(
+                0f, 0f, 1f,
+                intArrayOf(
+                    Color.argb((halo * 150).toInt(), 250, 208, 112),
+                    Color.argb((halo * 72).toInt(), 240, 182, 86),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, .45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.withSave {
+                translate(cx, cy)
+                scale(radius, radius)
+                drawCircle(0f, 0f, 1f, glowPaint)
+            }
+            glowPaint.shader = null
+            // expanding thin light ring
+            glowPaint.style = Paint.Style.STROKE
+            glowPaint.strokeWidth = (box.width() * .012f).coerceAtLeast(2f)
+            glowPaint.color = Color.argb((halo * 135).toInt(), 255, 232, 168)
+            canvas.drawCircle(cx, cy, radius * .62f, glowPaint)
+            glowPaint.style = Paint.Style.FILL
+        }
+        val reveal = smooth(.16f, .84f, t)
+        if (reveal > 0f) drawPageInBox(canvas, box, drawPage, (reveal * 255).toInt())
+        if (reveal < 1f) {
+            paint.alpha = ((1f - reveal) * 255).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(cover, null, box, paint)
+            paint.alpha = 255
         }
     }
 

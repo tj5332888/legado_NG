@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import androidx.core.animation.doOnEnd
 import androidx.core.view.doOnPreDraw
 import io.legado.app.help.config.BookshelfOpenAnimation
+import io.legado.app.help.config.BookshelfOpenAnimationStore
 import io.legado.app.ui.book.read.page.PageView
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
@@ -93,8 +94,9 @@ class BookOpeningLayout(context: Context, attrs: AttributeSet) : FrameLayout(con
         coverBounds.set(rect.left * scaleX, rect.top * scaleY, rect.right * scaleX, rect.bottom * scaleY)
         frameBounds.set(0f, 0f, width.toFloat(), height.toFloat())
         val options = request.options
-        if (options.close && request.source.get()?.view?.isAttachedToWindow == true) {
-            target = BookReturnTarget(request.source, request.bookUrl, options, cover)
+        // 始终保留来源封面与弱引用；退出阅读时读取最新「合书归架」开关与关书方式，开书后改设置也立即生效。
+        if (request.source.get()?.view?.isAttachedToWindow == true) {
+            target = BookReturnTarget(request.source, request.bookUrl, cover)
         }
         val motion = BookMotionRenderer(options.style, cover)
         val duration = options.durationMs(opening = true)
@@ -179,12 +181,13 @@ class BookOpeningLayout(context: Context, attrs: AttributeSet) : FrameLayout(con
     internal fun prepareReturn(window: Window, bookUrl: String): Boolean {
         val returnTo = target ?: return false
         target = null
-        if (animation != null || surface != null || returnTo.bookUrl != bookUrl ||
-            !ShelfBookTransfer.animationsAllowed()
+        val closeOptions = BookshelfOpenAnimationStore.read()
+        if (!closeOptions.enabled || !closeOptions.close || animation != null || surface != null ||
+            returnTo.bookUrl != bookUrl || !ShelfBookTransfer.animationsAllowed()
         ) {
             return false
         }
-        return returnTo.capture(window)
+        return returnTo.capture(window, closeOptions)
     }
 
     private fun releaseFrame() {
@@ -224,10 +227,9 @@ internal fun bookAnimator(durationMs: Long, onFrame: (Float) -> Unit, onEnd: () 
 private class BookReturnTarget(
     val source: WeakReference<ShelfCoverAnchor>,
     val bookUrl: String,
-    val options: BookshelfOpenAnimation,
     val cover: Bitmap,
 ) {
-    fun capture(window: Window): Boolean {
+    fun capture(window: Window, options: BookshelfOpenAnimation): Boolean {
         val origin = source.get()?.takeIf { it.view.isAttachedToWindow } ?: return false
         val host = origin.view.rootView as? ViewGroup ?: return false
         val started = SystemClock.uptimeMillis()
@@ -235,7 +237,7 @@ private class BookReturnTarget(
             if (SystemClock.uptimeMillis() - started > 400L || !host.isAttachedToWindow ||
                 !origin.view.isAttachedToWindow || origin.view.rootView !== host
             ) return@copyWindow
-            val overlay = BookClosingView(host, origin, page, this)
+            val overlay = BookClosingView(host, origin, page, this, options)
             host.addView(overlay, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             overlay.begin()
         }
@@ -248,8 +250,9 @@ private class BookClosingView(
     private val origin: ShelfCoverAnchor,
     private val page: Bitmap,
     private val target: BookReturnTarget,
+    private val options: BookshelfOpenAnimation,
 ) : View(host.context) {
-    private val renderer = BookMotionRenderer(target.options.style, target.cover)
+    private val renderer = BookMotionRenderer(options.resolvedCloseStyle(), target.cover)
     private val texture = Paint(Paint.FILTER_BITMAP_FLAG)
     private val frame = RectF()
     private var animation: ValueAnimator? = null
@@ -271,7 +274,7 @@ private class BookClosingView(
             }
             removeCallbacks(expire)
             origin.returning = true
-            animation = bookAnimator(target.options.durationMs(opening = false), {
+            animation = bookAnimator(options.durationMs(opening = false), {
                 progress = 1f - it
                 invalidate()
             }, ::finishOverlay).also { it.start() }

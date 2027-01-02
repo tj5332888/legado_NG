@@ -400,6 +400,11 @@
     <string name="bookshelf_open_push">轻推入页</string>
     <string name="bookshelf_open_speed">动画速度</string>
     <string name="bookshelf_close_animation">返回时合书归架</string>
+    <string name="bookshelf_open_curtain">帷幕拉开</string>
+    <string name="bookshelf_open_bloom">光韵绽放</string>
+    <string name="bookshelf_open_silk">丝滑缩放</string>
+    <string name="bookshelf_close_style">关书方式</string>
+    <string name="bookshelf_close_style_follow">跟随开书方式</string>
     <string name="bookshelf_scroll_effect">书架动效</string>
     <string name="bookshelf_scroll_effect_off">关闭</string>
     <string name="bookshelf_scroll_effect_turn">滚动展书</string>

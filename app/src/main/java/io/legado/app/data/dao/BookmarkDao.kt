@@ -26,12 +26,15 @@ interface BookmarkDao {
     fun flowByBook(bookName: String, bookAuthor: String): Flow<List<Bookmark>>
 
     @Query(
-        """SELECT * FROM bookmarks 
-        where bookName = :bookName and bookAuthor = :bookAuthor 
-        and chapterName like '%'||:key||'%' or content like '%'||:key||'%'
+        """SELECT * FROM bookmarks
+        where bookName = :bookName and bookAuthor = :bookAuthor
+        and (chapterName like '%'||:key||'%' escape '\' or content like '%'||:key||'%' escape '\')
         order by chapterIndex"""
     )
-    fun flowSearch(bookName: String, bookAuthor: String, key: String): Flow<List<Bookmark>>
+    fun flowSearchByKey(bookName: String, bookAuthor: String, key: String): Flow<List<Bookmark>>
+
+    fun flowSearch(bookName: String, bookAuthor: String, key: String): Flow<List<Bookmark>> =
+        flowSearchByKey(bookName, bookAuthor, escapeBookmarkSearchKey(key))
 
     @Query(
         """select * from bookmarks 
@@ -41,12 +44,15 @@ interface BookmarkDao {
     fun getByBook(bookName: String, bookAuthor: String): List<Bookmark>
 
     @Query(
-        """SELECT * FROM bookmarks 
-        where bookName = :bookName and bookAuthor = :bookAuthor 
-        and chapterName like '%'||:key||'%' or content like '%'||:key||'%'
+        """SELECT * FROM bookmarks
+        where bookName = :bookName and bookAuthor = :bookAuthor
+        and (chapterName like '%'||:key||'%' escape '\' or content like '%'||:key||'%' escape '\')
         order by chapterIndex"""
     )
-    fun search(bookName: String, bookAuthor: String, key: String): List<Bookmark>
+    fun searchByKey(bookName: String, bookAuthor: String, key: String): List<Bookmark>
+
+    fun search(bookName: String, bookAuthor: String, key: String): List<Bookmark> =
+        searchByKey(bookName, bookAuthor, escapeBookmarkSearchKey(key))
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg bookmark: Bookmark)
@@ -78,3 +84,9 @@ interface BookmarkDao {
     fun delete(vararg bookmark: Bookmark)
 
 }
+
+/** 书签关键词统一去掉首尾空白并转义 LIKE 通配符，使 % _ \ 按字面搜索且不跨书泄漏。 */
+internal fun escapeBookmarkSearchKey(key: String): String = key.trim()
+    .replace("\\", "\\\\")
+    .replace("%", "\\%")
+    .replace("_", "\\_")

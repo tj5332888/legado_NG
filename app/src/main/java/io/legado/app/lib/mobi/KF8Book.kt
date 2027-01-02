@@ -158,7 +158,9 @@ class KF8Book(
     private fun processNCX() {
         val ncx = getNCX() ?: return
         fun fmap(item: NCX): TOC {
-            val (fid, off) = item.pos!!
+            // tag 6 缺省或值不足 2 个时安全取前两位回退 0，不再 item.pos!! / 解构越界导致整本书打不开
+            val fid = item.pos?.getOrNull(0) ?: 0
+            val off = item.pos?.getOrNull(1) ?: 0
             val href = makePosURI(fid, off)
             return TOC(item.label, href, item.children?.map(::fmap))
         }

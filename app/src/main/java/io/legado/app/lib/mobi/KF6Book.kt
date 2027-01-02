@@ -67,7 +67,8 @@ class KF6Book(
     private fun processNCX() {
         val ncx = getNCX() ?: return
         fun fmap(item: NCX): TOC {
-            val filepos = item.offset!!
+            // 目录项缺 tag 1 位置偏移时回退文件起始处（保留标题与子树），不再 !! 触发整本书构造崩溃
+            val filepos = item.offset ?: 0
             val href = "filepos:${filepos.toString().padStart(10, '0')}"
             return TOC(item.label, href, item.children?.map(::fmap))
         }

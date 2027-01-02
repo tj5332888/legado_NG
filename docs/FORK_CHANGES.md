@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `7fe5c255a` | 修复全局正文清洗器 `HtmlFormatter` 标签正则 `[^>]*` 不支持引号内含 `>` 导致防盗章属性残片混入正文及图片漏转绝对地址（静态审计发现，非预存测试）：遇到 `<p data-x="3>2">` 或 `<span title='a>b'>` 时正则在引号内第一个 `>` 提前闭合，基线实测正文混入 `2">`、`b'>` 碎片；`<img data-x="a>b" src="cover.jpg">` 则匹配不到 `formatImagePattern` 导致相对 `src` 没转绝对地址。改用引号感知标签体 `TAG_BODY = (?:[^>"']|"[^"]*"|'[^']*')*` 替换 `wrapHtmlRegex`/`notImgHtmlRegex`/`otherHtmlRegex` 与 `formatImagePattern` 的属性通配段（加 `(?=[\s/>])` 标签名边界兼容自闭合），捕获组与标签列表规则不变。新纯 JUnit `HtmlFormatterQuotedAttrTest` 2 条 + 既有 5 条新代码 7/7 全过、基线新 2 条失败；间接回归 5 个测试类 29 条全过 |
 | `0ceb6e9f0` | 修复阅读页眉图片导入改名失败与 AI 无效图片附件拒绝后残留孤儿文件（全仓库 `decodeFile` 审计发现的 2 处同根问题）：① `ReadHeaderImageStore.install` 在临时文件上调用 `inspect`（内部 `BitmapFactory.decodeFile` 按路径读头）后立刻 `temporary.renameTo(target)` 存入正式目录，原生 Skia 文件句柄未放导致改名失败直接抛「无法保存图片」，且 `finally` 的临时文件 `delete()` 也删不掉；② `AiImageAssets.storeImport` 写入暂存文件 `i-<uuid>.image` 后用 `decodeFile` 校验尺寸/格式，拒绝无效图时 `catch` 里的 `target.delete()` 因句柄占用失败而留下垃圾 `.image` 文件（基线实测捕获 `i-bfe61aa1-...image` 残留）。两处均改为 `.use` 流式 `decodeStream` 读头，EXIF/MIME/像素上限规则不变。新测试 `ImageImportHandleReleaseTest` 3 条 + 原页眉测试 8 条新代码 11/11 全过，基线精确失败 2 条 |
 | `e0749590b` | 修复主题抽屉/书源编辑器图片校验 `decodeFile` 持有文件句柄导致草稿改名失败、无效草稿删不掉残留孤儿文件（非 Compose 配置测试扫描发现原红测 `SourceEditorAppearanceStoreTest` 报 `Could not apply the background image`，但草稿名为 UUID 目标不可能已存在）：`NgThemeDrawerAssets.validateImage` 用按路径 `BitmapFactory.decodeFile` 校验图片头，原生 Skia 保留文件句柄/mmap——`copyDraft` 返回后调用方立即 `draft.renameTo(next)` 改名失败；更常见的是校验拒绝无效图时 `catch` 里的 `draft.delete()` 也因句柄未释放失败，在缓存草稿目录留下孤儿文件（基线新测试实测捕获 `301a72e1-...jpg` 残留）。改为 `.use` 缓冲输入流 `decodeStream` 读头，校验规则不变。新测试 `NgThemeDrawerAssetsValidateTest` 2 条 + 原红测 1 条新代码 3/3 全过、基线 3/3 全败 |
 | `31e293fd3` | 修复超大书源（`mainJs`/`jsLib` 单行超约 2MB CursorWindow）导致 `bookSourceDao.all`/`allEnabled`/`getBookSourceAddBook` 抛 `SQLiteBlobTooBigException`（调研 legadoT 大书源提交时发现本仓库 `BookSourceLargeFieldSafe` 只覆盖了 `getBookSource`/`getBookSources`/`getMainJs`，漏了这三个公开裸查询入口——`all` 被 `Backup.kt` 全量备份、Web `BookSourceController.sources`、MCP 全量源列表直接调用，一个大源就让备份整库失败）。Robolectric Room 实测插入 2.94MB 单行后三查询全抛异常；把注解查询改为 `allDirect`/`allEnabledDirect`/`getBookSourceAddBookDirect`，公开接口保持原名调用 `readBookSourceListSafely`（直读正常行数与轻量 `allPart` 一致零开销直返，否则按 `allPart` 键序复用直读并分块补齐缺失行）及 `getBookSourceAddBook` 回退分块读并核 `enabled`。新测试 2 条 + 原 `BookSourceLargeFieldTest` 3 条新代码 5/5 全过，基线新 2 条全抛 `SQLiteBlobTooBigException` |
@@ -229,6 +230,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `0ceb6e9f0` 构建）：versionName `3.27.010213`，versionCode `28422`，
-  文件名 `legado-ng-feature-release-3.27.010213-vc28422.apk`，
-  APK SHA-256 `1D8E9663D300140F1E7E57739AB1BD003007DF12BF3B7283C6392F071EC0F7FB`。
+- 2027-01-02 最新稳定包（由 `7fe5c255a` 构建）：versionName `3.27.010214`，versionCode `28424`，
+  文件名 `legado-ng-feature-release-3.27.010214-vc28424.apk`，
+  APK SHA-256 `0BE0489AC2B4B7C5EB415FB8C9C8604A6A951DB0D41856B56A101CE8709C5FFD`。

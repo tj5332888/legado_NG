@@ -25,6 +25,7 @@ internal class PageEffectRenderer(
     private var fallback: PageEffectCanvas? = null
     private var program: PageEffectShader? = null
     private var shaderFailed = false
+    private val particles by lazy { PageParticleOverlay() }
 
     /** The host paints its own reading background first for the three ink effects. */
     fun draw(canvas: Canvas, fraction: Float, contactY: Float) {
@@ -46,6 +47,11 @@ internal class PageEffectRenderer(
         if (lights) {
             source!!.drawLights(canvas, p, grab, night, 1f)
             target!!.drawLights(canvas, p, grab, night, -1f)
+        }
+        when (effect) {
+            ReadPageEffect.SAKURA, ReadPageEffect.SNOW, ReadPageEffect.STARS ->
+                particles.draw(canvas, effect, p, night)
+            else -> Unit
         }
     }
 

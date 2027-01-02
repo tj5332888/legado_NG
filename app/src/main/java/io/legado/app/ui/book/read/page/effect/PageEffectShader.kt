@@ -21,12 +21,21 @@ internal class PageEffectShader(effect: ReadPageEffect) {
         ReadPageEffect.FAN -> FAN
         ReadPageEffect.INK -> INK
         ReadPageEffect.FIREFLIES -> FIREFLIES
+        ReadPageEffect.BLINDS -> BLINDS
+        ReadPageEffect.WAVE -> WAVE
+        ReadPageEffect.MOSAIC -> MOSAIC
+        ReadPageEffect.SAKURA -> SAKURA_WASH
+        ReadPageEffect.SNOW -> SNOW_WASH
+        ReadPageEffect.STARS -> STAR_WASH
         ReadPageEffect.LINES -> error("Line bands are drawn on Canvas")
     })
     private val paint = Paint().also { it.shader = shader }
 
     init {
-        if (effect == ReadPageEffect.INK || effect == ReadPageEffect.FIREFLIES) {
+        if (effect == ReadPageEffect.INK || effect == ReadPageEffect.FIREFLIES ||
+            effect == ReadPageEffect.MOSAIC || effect == ReadPageEffect.SAKURA ||
+            effect == ReadPageEffect.SNOW || effect == ReadPageEffect.STARS
+        ) {
             shader.setInputShader("field", texture(noise, Shader.TileMode.REPEAT))
         }
     }
@@ -217,6 +226,114 @@ internal class PageEffectShader(effect: ReadPageEffect) {
                             +next.eval(xy)*smoothstep(0.012,0.153,delta+grain);
                 float3 glow=mix(float3(0.89,0.61,0.23),float3(0.96,0.705,0.36),night);
                 return half4(mix(glyphs,float4(glow,1.0),0.085*bell(delta/0.086)));
+            }
+        """
+    
+
+        const val BLINDS = """
+            half4 main(float2 xy) {
+                float bands = 10.0;
+                float v = xy.y / size.y;
+                float idx = floor(v * bands);
+                float f = fract(v * bands);
+                float stagger = (idx / (bands - 1.0)) * 0.4;
+                float t = sat(p * 1.4 - stagger);
+                float fold = cos(t * PI);
+                float bandCenter = (idx + 0.5) / bands * size.y;
+                float2 src = float2(xy.x, bandCenter + (xy.y - bandCenter) * max(abs(fold), 0.07));
+                float3 below = next.eval(src).rgb;
+                float3 frontCol = front.eval(src).rgb;
+                float3 base = mix(below, frontCol, step(0.0, fold));
+                float foldGlow = sin(t * PI);
+                float edgeShade = 0.20 * foldGlow * abs(f * 2.0 - 1.0);
+                float3 c = base * (1.0 - edgeShade - 0.06 * foldGlow);
+                c = shine(c, (0.18 * bell((f - 0.5) * 4.5) + 0.10 * night) * foldGlow);
+                return half4(c, 1.0);
+            }
+        """
+
+        const val WAVE = """
+            half4 main(float2 xy) {
+                float2 v = xy / size;
+                float h = size.y / size.x, aa = 1.0 / size.x;
+                float y = xy.y / size.y;
+                float z = sin(PI * p);
+                float ripple = 0.030 * sin(y * 19.0 - p * 9.0) + 0.016 * sin(y * 43.0 + p * 13.0);
+                float edge = (1.0 - p) * 1.22 - 0.11 + ripple * z;
+                float d = v.x - edge;
+                float3 below = next.eval(xy).rgb;
+                below *= 1.0 - z * (0.20 * exp(-max(d, 0.0) / 0.10) + 0.08 * exp(-max(d, 0.0) / 0.02));
+                if (d > aa * 2.0) return half4(below, 1.0);
+                float2 src = float2(v.x + z * 0.04 * sin(y * 24.0 + p * 14.0), v.y + z * 0.012 * cos(y * 18.0));
+                src = float2(sat(src.x), sat(src.y));
+                float cover = smoothstep(-aa, aa, -d);
+                float3 c = front.eval(src * size).rgb;
+                c = shine(c, 0.22 * z * exp(-max(d, 0.0) / 0.035) + 0.12 * bell((d + 0.02) / 0.02));
+                c *= 1.0 - 0.14 * z * smoothstep(-0.25, 0.0, d);
+                return half4(mix(below, c, cover), 1.0);
+            }
+        """
+
+        const val MOSAIC = """
+            uniform shader field;
+            half4 main(float2 xy) {
+                float cell = max(8.0, size.x * 0.034);
+                float2 id = floor(xy / cell);
+                float n = field.eval(id * 1.7 + 0.5).r;
+                float diag = (id.x * cell / size.x) * 0.36 + (id.y * cell / size.y) * 0.32;
+                float threshold = diag + n * 0.24;
+                float t = p * 1.3 - 0.15;
+                float reveal = smoothstep(threshold - 0.05, threshold + 0.05, t);
+                float band = bell((t - threshold) / 0.11);
+                float2 blockCenter = (id + 0.5) * cell;
+                float2 samplePos = mix(xy, blockCenter, band * 0.9);
+                float4 a = front.eval(samplePos);
+                float4 b = next.eval(samplePos);
+                return half4(mix(a, b, reveal));
+            }
+        """
+
+        const val SAKURA_WASH = """
+            uniform shader field;
+            half4 main(float2 xy) {
+                float2 uv = xy / size;
+                float wave = 0.055 * sin(uv.y * 9.0 + p * 4.0) + 0.03 * sin(uv.y * 23.0 - p * 6.0);
+                float edge = p * 1.3 - 0.15 - uv.x * 0.9 - wave;
+                float n = (field.eval(floor(xy / size.x * 90.0) + 0.5).r - 0.5) * 0.05;
+                float a = 1.0 - smoothstep(-0.08, 0.08, edge + n);
+                float4 ink = front.eval(xy) * a + next.eval(xy) * (1.0 - a);
+                float glow = 0.16 * bell(edge / 0.10) * sin(PI * p);
+                float3 tint = mix(float3(0.95, 0.58, 0.70), float3(1.0, 0.74, 0.84), night);
+                return half4(mix(ink.rgb, tint, glow * ink.a), sat(ink.a + glow * 0.35));
+            }
+        """
+
+        const val SNOW_WASH = """
+            uniform shader field;
+            half4 main(float2 xy) {
+                float2 uv = xy / size;
+                float wave = 0.05 * sin(uv.y * 7.0 - p * 5.0) + 0.03 * sin(uv.x * 15.0 + uv.y * 12.0);
+                float edge = p * 1.3 - 0.15 - uv.x * 0.9 + wave;
+                float a = 1.0 - smoothstep(-0.09, 0.09, edge);
+                float4 ink = front.eval(xy) * a + next.eval(xy) * (1.0 - a);
+                float glow = 0.15 * bell(edge / 0.11) * sin(PI * p);
+                float3 tint = mix(float3(0.58, 0.78, 0.92), float3(0.78, 0.90, 1.0), night);
+                return half4(mix(ink.rgb, tint, glow * ink.a), sat(ink.a + glow * 0.3));
+            }
+        """
+
+        const val STAR_WASH = """
+            uniform shader field;
+            half4 main(float2 xy) {
+                float2 uv = xy / size;
+                float wave = 0.045 * sin(uv.y * 11.0 + uv.x * 6.0 - p * 7.0);
+                float edge = p * 1.3 - 0.15 - uv.x * 0.9 - wave;
+                float n = (field.eval(floor(xy / size.x * 120.0) + 0.5).r - 0.5) * 0.06;
+                float a = 1.0 - smoothstep(-0.07, 0.07, edge + n);
+                float4 ink = front.eval(xy) * a + next.eval(xy) * (1.0 - a);
+                float glow = 0.14 * bell(edge / 0.09) * sin(PI * p);
+                float3 tint = mix(float3(0.95, 0.74, 0.30), float3(1.0, 0.86, 0.48), night);
+                return half4(mix(ink.rgb, tint, glow * ink.a), sat(ink.a + glow * 0.3));
             }
         """
     }

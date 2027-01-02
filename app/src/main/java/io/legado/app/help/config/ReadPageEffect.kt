@@ -11,7 +11,13 @@ internal enum class ReadPageEffect(val key: String, @get:StringRes val label: In
     FAN("fan", R.string.read_effect_fan, true),
     INK("ink", R.string.read_effect_ink, false),
     FIREFLIES("fireflies", R.string.read_effect_fireflies, false),
-    LINES("lines", R.string.read_effect_lines, false);
+    LINES("lines", R.string.read_effect_lines, false),
+    BLINDS("blinds", R.string.read_effect_blinds, true),
+    WAVE("wave", R.string.read_effect_wave, true),
+    MOSAIC("mosaic", R.string.read_effect_mosaic, false),
+    SAKURA("sakura", R.string.read_effect_sakura, false),
+    SNOW("snow", R.string.read_effect_snow, false),
+    STARS("stars", R.string.read_effect_stars, false);
 
     companion object {
         fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: CURL

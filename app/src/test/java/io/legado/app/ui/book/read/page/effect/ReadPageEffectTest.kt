@@ -12,7 +12,7 @@ import org.junit.Test
 class ReadPageEffectTest {
     @Test fun manualTabsDoNotRenumberExistingModes() {
         assertEquals(listOf(0, 1, 2, 5, 3, 4), manualPageModes.map { it.first })
-        assertEquals(6, ReadPageEffect.entries.map { it.key }.distinct().size)
+        assertEquals(12, ReadPageEffect.entries.map { it.key }.distinct().size)
         assertEquals(ReadPageEffect.CURL, ReadPageEffect.fromKey(null))
         assertEquals(ReadPageEffect.CURL, ReadPageEffect.fromKey("unknown"))
     }

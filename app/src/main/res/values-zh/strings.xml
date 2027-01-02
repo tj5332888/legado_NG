@@ -1747,6 +1747,12 @@
     <string name="read_effect_ink">水墨洇开</string>
     <string name="read_effect_fireflies">字化流萤</string>
     <string name="read_effect_lines">逐行换页</string>
+    <string name="read_effect_blinds">百叶轻翻</string>
+    <string name="read_effect_wave">碧波推澜</string>
+    <string name="read_effect_mosaic">晶格消散</string>
+    <string name="read_effect_sakura">落樱飞花</string>
+    <string name="read_effect_snow">瑞雪纷飞</string>
+    <string name="read_effect_stars">星汉灿烂</string>
     <string name="read_effect_speed">动画速度</string>
     <string name="page_anim_none">无动画</string>
     <string name="disable_manga_page_anim">禁用翻页动画</string>

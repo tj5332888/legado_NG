@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `e0749590b` | 修复主题抽屉/书源编辑器图片校验 `decodeFile` 持有文件句柄导致草稿改名失败、无效草稿删不掉残留孤儿文件（非 Compose 配置测试扫描发现原红测 `SourceEditorAppearanceStoreTest` 报 `Could not apply the background image`，但草稿名为 UUID 目标不可能已存在）：`NgThemeDrawerAssets.validateImage` 用按路径 `BitmapFactory.decodeFile` 校验图片头，原生 Skia 保留文件句柄/mmap——`copyDraft` 返回后调用方立即 `draft.renameTo(next)` 改名失败；更常见的是校验拒绝无效图时 `catch` 里的 `draft.delete()` 也因句柄未释放失败，在缓存草稿目录留下孤儿文件（基线新测试实测捕获 `301a72e1-...jpg` 残留）。改为 `.use` 缓冲输入流 `decodeStream` 读头，校验规则不变。新测试 `NgThemeDrawerAssetsValidateTest` 2 条 + 原红测 1 条新代码 3/3 全过、基线 3/3 全败 |
 | `31e293fd3` | 修复超大书源（`mainJs`/`jsLib` 单行超约 2MB CursorWindow）导致 `bookSourceDao.all`/`allEnabled`/`getBookSourceAddBook` 抛 `SQLiteBlobTooBigException`（调研 legadoT 大书源提交时发现本仓库 `BookSourceLargeFieldSafe` 只覆盖了 `getBookSource`/`getBookSources`/`getMainJs`，漏了这三个公开裸查询入口——`all` 被 `Backup.kt` 全量备份、Web `BookSourceController.sources`、MCP 全量源列表直接调用，一个大源就让备份整库失败）。Robolectric Room 实测插入 2.94MB 单行后三查询全抛异常；把注解查询改为 `allDirect`/`allEnabledDirect`/`getBookSourceAddBookDirect`，公开接口保持原名调用 `readBookSourceListSafely`（直读正常行数与轻量 `allPart` 一致零开销直返，否则按 `allPart` 键序复用直读并分块补齐缺失行）及 `getBookSourceAddBook` 回退分块读并核 `enabled`。新测试 2 条 + 原 `BookSourceLargeFieldTest` 3 条新代码 5/5 全过，基线新 2 条全抛 `SQLiteBlobTooBigException` |
 | `ff231917a` | 修复 AI 正文净化结果覆盖写盘静默失败但内存缓存先行更新，导致缓存淘汰/重启后新批次回退丢失（原预存红测 `AiPurifyStoreTest`：追加第二批并淘汰 LruCache 后 `latest` 读盘只剩第一批 id）：`AiPurifyStore.write` 原用 `AtomicFile` 后无条件 `books.put`——而 API 35 `AtomicFile` 的 `.new`→目标 `renameTo` 失败只打日志不抛错（Windows 不可覆盖已有文件），第一次 append 落盘、第二次覆盖静默失败但缓存已推进。改为写后用 `persistedBytesEqual` 直接读目标基础文件做逐字节落盘校验，不一致时用同目录临时文件 `renameTo` 或流覆盖兜底并清理残留 `.new`，最终再验不过抛 `IOException`，**落盘确认通过才更新内存缓存**（纯 `java.io` 兼容 minSdk 21）。仅改生产文件，`AiPurifyStoreTest` + 4 个相关测试类共 582 条新代码 582/582 全过、基线精确失败 1 条 |
 | `f9202202e` | 修复阅读页插图「覆盖替换静默保留旧图」与「删除按钮点了没反应」（排查原红测 `ReaderSceneIllustrationsTest` HEAD 7 条中 3 条失败，仅改生产代码）：① `readImage` 用 `decodeFile` 按路径解码图片头保留原生句柄/mmap，`remove` 前 `checkedFile` 刚校验完同文件 id 就 `delete()`，句柄未释放导致删除失败——改为 `.use` 流上 `decodeStream` 读完即关；② `writeImage` 用 `AtomicFile` 写完直接信任并 `setLastModified(+1)`，但 API 35 `AtomicFile` 的 `.new`→目标改名 `renameTo` 失败时只打日志不抛异常（Windows 不能覆盖已有文件），残留 `.image.new` 而旧文件字节未变、mtime 却被改成新值，返回「新 id 旧内容」假成功——加落盘内容逐字节校验，未替换成功时用源文件流复制覆盖并清理 `.new`，再校验不一致抛错（Android POSIX 原子改名正常路径不触发兜底）。`ReaderSceneIllustrationsTest` 7/7 全过、基线精确失败 3 条；相邻 8 个 Scene 测试类 48 条全过 |
@@ -227,6 +228,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `31e293fd3` 构建）：versionName `3.27.010212`，versionCode `28418`，
-  文件名 `legado-ng-feature-release-3.27.010212-vc28418.apk`，
-  APK SHA-256 `0F008436E1BBBFB8EF0ABA7B6AC5B4894673FF396B28247A8A5DB19EA5934D7E`。
+- 2027-01-02 最新稳定包（由 `e0749590b` 构建）：versionName `3.27.010213`，versionCode `28420`，
+  文件名 `legado-ng-feature-release-3.27.010213-vc28420.apk`，
+  APK SHA-256 `1228BEB17DB85483ECCF62D7D0C539A53D5FF71BA5DA393CFFA6C2070D3ADECF`。

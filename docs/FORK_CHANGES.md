@@ -34,6 +34,7 @@
 | `c2032e2b1` | 手动/默认间隔模式切换立即放行间隔等待，下一轮按新有效区间计算 |
 | `3e74b2ebf` | 签名核对命令改用工作区 JDK 自带的 `keytool`，不依赖另装 OpenSSL |
 | `be8ebe6f5` | 从 LegadoTeam/legado `362f96cb6` 移植 GitHub 更新限流诊断：区分可信限流（剩余分钟）与普通 403 访问拒绝，适配 NG 的代理候选重试 |
+| `1afcc7d3c` | 修复 `ContentPositionMap.map` 对输出为空的纯删除区间边界反向映射方向颠倒（既有红测 `EpubEditProvenanceTest` 2/2 在 HEAD 失败，`expected 5 was 0`/`expected 26 was 29`）：原对 `start(candidate) == end(candidate)` 一律 `BEFORE->targetStart / AFTER->targetEnd`——这只适合输入为空的插入；对 `slice` 前后缀裁剪/中段删空产生的输出空区间，反向映射在保留正文起点把位置落到被删前缀之前（0）、在保留正文末尾落到被删后缀之后（源末尾），把被删标题或尾部空白包进源区间。改为输出长度为零时返回 `BEFORE -> targetEnd`（删除段之后）、`AFTER -> targetStart`（删除段之前），正向映射起止同值不变、插入逻辑不变。新增 `ContentPositionMapDeletionBoundaryTest` 2 条 + 原红测 2 条新代码 4/4 全过、基线 4/4 全败；8 个引用 `ContentPositionMap` 的测试类共 616 条新代码 616/616 全过（含 `AiPurifyEditsTest` 574 条） |
 | `e6c7366d5` | 修复 MCP 文本清洗器无 `alt` 内嵌图片输出 `[图片]` 占位符而非彻底剥除 base64 负载（`data.*`/`web.*` 既有测试扫描发现 `McpTextSanitizerTest.removesEmbeddedImagePayloadAndKeepsText` 在 HEAD 稳定失败）：原第一段正则 `embeddedImageTag` 用 `imageTagBody`（`"[^"]*"` 引号分支只吃整段到闭合引号）去跨属性找 `data:image/`——而 `data:image/` 就在 `src` 引号内部，第一段对标准 `<img src="data:image/...">` **永远匹配不到**！带 `alt` 的内嵌图落第二段返回 `alt` 碰巧掩盖失效，无 `alt` 时落第二段返回 `[图片]`。改为单趟遍历 `<img>` 标签并在标签内用属性正则取 `src` 值判 `data:image/` 前缀：内嵌图返回 `alt.orEmpty()`（无 alt 返回空串彻底剥除），普通图返回 `alt ?: "[图片]"`，顺带免去对 2 万字 base64 二次跑正则。纯 JUnit 新代码 5/5 全过、基线精确失败 1 条；未改测试文件 |
 | `5e0422143` | 修复图片缓存头部校验 `getCachedBookImage(file)` 用 `BitmapFactory.decodeFile` 持有文件句柄导致缓存写盘失败（既有测试扫描发现 `MangaImageLoaderTest` 在 HEAD 稳定失败，探针抓到 `BookHelp.kt:399` 抛 `IOException: 无法保存图片缓存`）：`writeImageForCache` 把临时图片写入后先调 `getCachedBookImage(temporary)` 校验再 `renameTo(file)`——`decodeFile` 按路径解码在原生 Skia 路径解码实现下保留文件句柄/mmap，导致临时文件两次改名全败；`loadMangaImageFile` 又 catch 后容错回退返回 Glide 内置缓存文件，结果书图目标缓存根本没保存。将头部校验改为 `file.inputStream().buffered().use { BitmapFactory.decodeStream(it, null, bounds) }`（Java 流随用随关、不持有路径句柄，`inJustDecodeBounds=true` 仍只读头不分配像素），保留原子 rename 主路径不变。Robolectric NATIVE 图形下新测试 2 条 + 原红测 `MangaImageLoaderTest` 全过、基线 3 条全败 |
 | `0ad82142d` | 给共享 `INITIAL_GSON`（`GSON`/`GSONStrict` 均派生自它）注册 ISO-8601 `LocalDate` TypeAdapter，修复 `Book.ReadConfig.startDate` 经 Room `Book.Converters` 序列化抛 `JsonIOException`（上轮记录的既有红测 `CacheBookQueueTest.consecutiveShelfRefreshesDownloadOnlyNewChapters` 的真正根因）：Gson 为 `ReadConfig` 建反射适配器时对 `LocalDate` 字段调 `getAdapter(LocalDate)` 反射访问 JDK `java.base` 未开放的私有字段 `year`（强封装下**即便 `startDate` 为 null 也在构建字段绑定时失败**），导致第 2 轮目录发布/`bookDao.update` 抛异常被 `.onFailure` 吞掉、章节表不更新且新章不预下载（基线探针打印异常栈精确定位到 `Book.kt:497`）。适配器写 `value.toString()`（如 `"2027-01-02"`，与 `Md3BackupCompatibility` 的 `LocalDate.parse` 约定一致）、读 `LocalDate.parse` 安全解析。新转换器测试 2 条 + `CacheBookQueueTest` **28/28** 共 30 条新代码全过（`verifyNgDesignSystem` 通过），基线 3 条失败 |
@@ -223,6 +224,6 @@
 - 当前签名公钥证书、指纹与历史密钥见 [`legado-ng-release-signing.md`](legado-ng-release-signing.md)。
 - 稳定包由 `:app:assembleAppRelease` 使用 `app/signing.properties` + 本地 `app/legado.jks` 签名，
   R8 压缩并收缩资源；产物放工作区 `dist`，旧版本包保留作对照。
-- 2027-01-02 最新稳定包（由 `e6c7366d5` 构建）：versionName `3.27.010211`，versionCode `28410`，
-  文件名 `legado-ng-feature-release-3.27.010211-vc28410.apk`，
-  APK SHA-256 `18644A28F2489103131B5C0482157B9C78BD9E3701AD6C37D066F14BC5011524`。
+- 2027-01-02 最新稳定包（由 `1afcc7d3c` 构建）：versionName `3.27.010212`，versionCode `28412`，
+  文件名 `legado-ng-feature-release-3.27.010212-vc28412.apk`，
+  APK SHA-256 `14116CFE3677C9F0F2F711A0DE89B73A932E037D6E7717D2776896AE3C60E2CD`。

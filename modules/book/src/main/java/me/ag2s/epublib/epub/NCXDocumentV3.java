@@ -318,20 +318,21 @@ public class NCXDocumentV3 {
         //https://www.w3.org/publishing/epub/epub-packages.html#sec-package-nav
         //父级节点必须是 "li"
         //Log.d(TAG, "readNavLabel:" + navpointElement.getTagName());
-        String label;
         // 优先当前 li 的直接子级 a/span：含嵌套子列表的父分组若直接查后代 a，会把子链接文字误当父标题
-        Element labelElement = findDirectChildByLocalName(navpointElement, XHTMLTgs.a);
-        if (labelElement == null) labelElement = findDirectChildByLocalName(navpointElement, XHTMLTgs.span);
-        if (labelElement != null) {
-            label = labelElement.getTextContent();
-            if (StringUtil.isNotBlank(label)) {
-                return label;
-            }
+        // 直接子级 <a> 文本为空时继续尝试直接子级 <span>（原先因 labelElement 非 null 漏掉了 span 回退）
+        Element anchor = findDirectChildByLocalName(navpointElement, XHTMLTgs.a);
+        if (anchor != null && StringUtil.isNotBlank(anchor.getTextContent())) {
+            return anchor.getTextContent();
         }
+        Element span = findDirectChildByLocalName(navpointElement, XHTMLTgs.span);
+        if (span != null && StringUtil.isNotBlank(span.getTextContent())) {
+            return span.getTextContent();
+        }
+        Element labelElement = anchor != null ? anchor : span;
         if (labelElement == null) labelElement = findFirstElementByLocalName(navpointElement, XHTMLTgs.a);
         if (labelElement == null) labelElement = findFirstElementByLocalName(navpointElement, XHTMLTgs.span);
         //部分epub的li中既没有a也没有span(空节点或仅用于分组的节点),返回空串而不是中断整本书的解析
-        return labelElement == null ? "" : labelElement.getTextContent();
+        return labelElement == null || labelElement.getTextContent() == null ? "" : labelElement.getTextContent();
 
     }
 

@@ -127,7 +127,8 @@ data class BookChapter(
         chineseConvert: Boolean = true,
         replaceBook: ReplaceBook? = null
     ): String {
-        var displayTitle = title.replace(AppPattern.rnRegex, "")
+        // 行内换行先去除，再剪掉首尾空白（含全角空格），避免目录/阅读标题出现前后空洞
+        var displayTitle = title.replace(AppPattern.rnRegex, "").trim()
         if (chineseConvert) {
             when (AppConfig.chineseConverterType) {
                 1 -> displayTitle = ChineseUtils.t2s(displayTitle)

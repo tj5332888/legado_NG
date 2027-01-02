@@ -150,7 +150,7 @@ object BookChapterList {
                     bindings["chapter"] = bookChapter
                     bindings["title"] = bookChapter.title
                     RhinoScriptEngine.runCatching {
-                        eval(formatJs, bindings)?.toString()?.let {
+                        eval(formatJs, bindings)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
                             bookChapter.title = it
                         }
                     }.onFailure {
@@ -253,7 +253,7 @@ object BookChapterList {
                 analyzeRule.setContent(item)
                 val bookChapter = BookChapter(bookUrl = book.bookUrl, baseUrl = redirectUrl)
                 analyzeRule.setChapter(bookChapter)
-                bookChapter.title = analyzeRule.getString(nameRule)
+                bookChapter.title = analyzeRule.getString(nameRule).trim()
                 bookChapter.url = analyzeRule.getString(urlRule)
                 val info = analyzeRule.getString(upTimeRule)
                 val isVolume = analyzeRule.getString(isVolumeRule)
@@ -321,9 +321,6 @@ object BookChapterList {
     }
 
     private fun upChapterInfo(list: ArrayList<BookChapter>, book: Book) {
-        if (!AppConfig.tocCountWords) {
-            return
-        }
         val chapterList = appDb.bookChapterDao.getChapterList(book.bookUrl)
         if (chapterList.isNotEmpty()) {
             val map = chapterList.associateBy(BookChapter::url)
